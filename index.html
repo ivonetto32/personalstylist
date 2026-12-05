@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self' https://api.anthropic.com https://api.open-meteo.com https://geocoding-api.open-meteo.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Assessor de guarda-roupa pessoal: monta looks e malas com as suas peças. Os dados ficam no aparelho.">
+<meta name="theme-color" content="#E9ECEF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161F" media="(prefers-color-scheme: dark)">
+<title>Personal Stylist</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<script src="js/tema.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <h1>Personal Stylist</h1>
+      <button class="ibtn" id="bTema" type="button" aria-label="Tema: automático. Tocar para mudar" title="Tema: automático"></button>
+      <button class="ibtn" id="cfgBtn" type="button" aria-haspopup="dialog" aria-label="Configurações" title="Configurações"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <button class="ibtn" id="helpBtn" type="button" aria-haspopup="dialog" aria-label="Ajuda" title="Ajuda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
+    </div>
+    <nav role="tablist" aria-label="Seções do app">
+      <button role="tab" data-tab="look" aria-selected="true"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6a2 2 0 1 1 2 2c-1 .4-2 1-2 2v1"/><path d="M12 11 3 17.5a1.2 1.2 0 0 0 .7 2.2h16.6a1.2 1.2 0 0 0 .7-2.2z"/></svg></span><span class="sh">Look</span><span class="lg">Montar look</span></button>
+      <button role="tab" data-tab="pecas" aria-selected="false"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span class="sh">Peças</span><span class="lg">Peças</span></button>
+      <button role="tab" data-tab="salvos" aria-selected="false"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></span><span class="sh">Salvos</span><span class="lg">Salvos e usados</span></button>
+      <button role="tab" data-tab="viagem" aria-selected="false"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M8 7v13M16 7v13"/></svg></span><span class="sh">Viagem</span><span class="lg">Viagem</span></button>
+      <button role="tab" data-tab="perfil" aria-selected="false"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="sh">Estilo</span><span class="lg">Meu estilo</span></button>
+    </nav>
+  </header>
+
+  <div id="globalNotice" class="notice hidden"></div>
+
+  <!-- Montar look -->
+  <section id="tab-look">
+   <div class="colA">
+    <div id="viagemBanner" class="notice hidden"></div>
+    <div id="askRes" class="askres hidden"><div class="t" id="askResT"></div><button class="btn ghost sm" id="askEdit" type="button">Editar pedido</button></div>
+    <div class="ask" id="askBox">
+      <label class="f" for="ocasiao" style="margin-top:0">Para onde?</label>
+      <textarea id="ocasiao" rows="2" placeholder="Ex.: trabalho amanhã; jantar no sábado; academia"></textarea>
+      <div class="onde-linha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="lbl" id="ondeLbl">Onde:</span><output id="onde" class="onde" aria-labelledby="ondeLbl" aria-live="polite"></output></div>
+      <span class="lbl-q" id="lblQ">Quando</span><div class="quando-l" role="group" aria-labelledby="lblQ"><button type="button" class="qchip" data-q="0" aria-pressed="true">Hoje</button><button type="button" class="qchip" data-q="1" aria-pressed="false">Amanhã</button><button type="button" class="qchip" data-q="outra" aria-pressed="false">Outra data</button></div>
+      <div id="qOutra" class="hidden"><label class="vh" for="quando">Data do look</label><input id="quando" type="date"></div>
+      <label class="toggle" style="margin-top:10px"><input type="checkbox" id="evento"> <span id="eventoTxt">Hoje tenho reunião, sessão ou evento</span></label>
+      <details class="clima"><summary>Ajustar clima (opcional)</summary>
+        <div class="campos">
+          <div><label class="f" for="temp">Temperatura</label><input id="temp" type="number" inputmode="numeric" placeholder="°C"></div>
+          <div><label class="f" for="chuva">Tempo</label><select id="chuva"><option value="">Não sei</option><option>Sol</option><option>Nublado</option><option>Chuva</option><option>Vento</option></select></div>
+        </div>
+        <p class="dica-campos">Em branco, o app usa a previsão do tempo (Open-Meteo) para a cidade de Onde.</p>
+      </details>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="montarBtn">Montar look</button>
+        <button class="btn ghost hidden" id="pararBtn">Parar</button>
+      </div>
+      <p id="iaModo" class="status" style="margin:10px 0 0"></p>
+    </div>
+   </div>
+   <div class="colB">
+    <div id="lookStatus" class="status hidden" role="status"></div>
+    <div id="lookOut"></div>
+   </div>
+  </section>
+
+  <!-- Peças -->
+  <section id="tab-pecas" class="hidden">
+    <div class="pc-tools">
+      <span class="pc-cont" id="pcCont" aria-live="polite"></span>
+      <button class="lnk hidden" id="pcLimpar" type="button">Limpar filtros</button>
+      <label class="fab" id="addBtn" for="fileIn" role="button" tabindex="0" aria-label="Adicionar fotos" title="Adicionar fotos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></label>
+      <input type="file" id="fileIn" accept="image/*" multiple class="vh">
+      <details class="menu" id="selMenu"><summary class="ibtn" aria-label="Mais opções" title="Mais opções"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></summary>
+        <div class="menu-pop"><button type="button" id="selTrib">Marcar peças do trabalho</button><button type="button" id="selDel">Excluir várias</button></div>
+      </details>
+    </div>
+    <div id="addStatus" class="status hidden" role="status"></div>
+    <div id="selHint" class="notice hidden"><div id="selHintT">Toque nas peças adequadas para o trabalho. Toque de novo para desmarcar. Cada toque já fica salvo; quando terminar, toque em Concluir.</div><div class="row" style="margin-top:8px"><button class="btn sm" id="selTribOk" type="button">Concluir</button></div></div>
+    <div id="delBar" class="notice hidden">
+      <div id="delInfo">Toque nas peças que vão sair do guarda-roupa, ou digite os códigos abaixo.</div>
+      <div class="row" style="margin-top:8px"><input id="delCodes" type="text" placeholder="Ex.: S13, S06, K12" style="flex:1;min-width:160px"><button class="btn ghost sm" id="delAddCodes">Selecionar</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="delGo" style="background:var(--danger);color:#fff">Excluir selecionadas</button><button class="btn ghost sm" id="delCancel">Cancelar</button></div>
+    </div>
+    <div class="pc-bar">
+      <div class="filtros" id="catChips"></div>
+    </div>
+    <div id="pecasGrid" class="grid"></div>
+  </section>
+
+  <!-- Salvos -->
+  <section id="tab-salvos" class="hidden" data-aba="looks">
+   <div class="seg sv-aba" role="group" aria-label="O que mostrar" id="svAba"><button type="button" data-a="looks" aria-pressed="true">Looks</button><button type="button" data-a="resumo" aria-pressed="false">Resumo</button></div>
+   <div class="colA">
+    <div class="seg" role="group" aria-label="Quais looks mostrar" id="svFiltro" style="margin-top:6px"><button type="button" data-f="todos" aria-pressed="true">Recentes</button><button type="button" data-f="fav" aria-pressed="false">Favoritos</button></div>
+    <div id="svList" class="saved"></div>
+   </div>
+   <div class="colB">
+    <h2 class="sec">Resumo do guarda-roupa</h2>
+    <div id="resumo"></div>
+   </div>
+  </section>
+
+  <!-- Viagem -->
+  <section id="tab-viagem" class="hidden">
+   <div class="colA">
+    <button class="btn ghost hidden" id="vgNova" type="button" style="margin-top:8px">Montar outra mala</button>
+    <div class="ask" id="vgFormBox">
+      <label class="f" for="vg-dest" style="margin-top:0">Destino</label><input id="vg-dest" type="text" placeholder="Ex.: Florianópolis">
+      <div class="two">
+        <div><label class="f" for="vg-ida">Data de ida</label><input id="vg-ida" type="date"></div>
+        <div><label class="f" for="vg-dias">Dias</label><input id="vg-dias" type="number" min="1" inputmode="numeric" placeholder="3"></div>
+      </div>
+      <label class="f" for="vg-temp">Temperaturas (opcional)</label><input id="vg-temp" type="text" placeholder="Em branco: previsão automática do destino">
+      <label class="f" for="vg-tipo">Tipo de viagem</label>
+      <select id="vg-tipo"><option value="lazer">Lazer</option><option value="trab">Trabalho, expediente comum</option><option value="trab_reun">Trabalho, com reuniões ou eventos</option></select>
+      <label class="f" for="vg-bag">Bagagem</label>
+      <select id="vg-bag"><option value="">Não informada</option><option value="mao">Só mala de mão (até 10 kg)</option><option value="mao_mochila">Mala de mão + mochila</option><option value="mao_desp">Mala de mão + despachada</option><option value="carro">Viagem de carro (sem limite)</option></select>
+      <label class="f" for="vg-prog">Programação</label>
+      <textarea id="vg-prog" placeholder="Ex.: 2 reuniões e 1 jantar"></textarea>
+      <div class="row" style="margin-top:14px"><button class="btn" id="vg-montar">Montar mala</button></div>
+    </div>
+   </div>
+   <div class="colB">
+    <div id="vg-status" class="status hidden" role="status"></div>
+    <div id="vg-out"></div>
+   </div>
+  </section>
+
+  <!-- Perfil -->
+  <section id="tab-perfil" class="hidden">
+   <div class="colA">
+    <p class="status" style="margin-top:4px">O assessor usa estas informações em todo look que monta.</p>
+    <div class="card">
+      <h2>Trabalho</h2>
+      <label class="f" for="pf-sobre" style="margin-top:8px">Sobre mim</label>
+      <textarea id="pf-sobre" placeholder="Ex.: trabalho em escritório, atendo clientes"></textarea>
+      <label class="f" for="pf-cidade">Cidade (para a previsão do tempo)</label>
+      <input id="pf-cidade" type="text" maxlength="60" placeholder="Ex.: Curitiba, Paraná">
+      <label class="f" for="pf-dress">Dress code do trabalho</label>
+      <textarea id="pf-dress" placeholder="Ex.: social no dia a dia, terno em reuniões, mais informal às sextas"></textarea>
+    </div>
+    <div class="card">
+      <h2>Gosto pessoal</h2>
+      <label class="f" for="pf-estilo" style="margin-top:8px">Estilo que me agrada</label>
+      <input id="pf-estilo" type="text" placeholder="Ex.: clássico, discreto">
+      <label class="f" for="pf-cores">Cores e peças que prefiro ou evito</label>
+      <input id="pf-cores" type="text" placeholder="Ex.: evito marrom com preto">
+      <label class="f" for="pf-caimento">Caimento</label>
+      <input id="pf-caimento" type="text" placeholder="Ex.: calça de corte reto, camisa slim">
+      <label class="f" for="pf-tendencias">Referências atuais (tendências da estação)</label>
+      <textarea id="pf-tendencias" placeholder="Ex.: alfaiataria mais solta, tons terrosos, malha fina sobre camisa."></textarea>
+      <div class="row" style="margin-top:10px"><button class="btn ghost" id="pf-tend-btn" type="button">Atualizar tendências</button></div>
+      <p id="pf-tend-nota" class="status" style="margin-top:4px"></p>
+      <div id="pf-tend-st" class="status hidden" role="status"></div>
+      <div id="pf-tend-prev" class="notice hidden"></div>
+    </div>
+    <div class="card">
+      <h2>O que o assessor aprendeu</h2>
+      <label class="f" for="pf-aprendizados" style="margin-top:8px">Vem das suas críticas aos looks</label>
+      <textarea id="pf-aprendizados" placeholder="Preenchido automaticamente quando você critica um look. Pode editar ou apagar linhas."></textarea>
+    </div>
+    <div class="row" style="margin-top:16px"><button class="btn" id="salvarPerfil">Salvar estilo</button><span id="perfilOk" class="status hidden" style="margin:0">Estilo salvo.</span></div>
+    <div class="card" style="margin-top:28px">
+      <h2>Backup</h2>
+      <p class="status" style="margin-top:4px">Baixa para o aparelho um arquivo com todas as peças (com as fotos na qualidade do app), looks, histórico, mala e estilo. Guarde num lugar seguro: ele tem seus dados pessoais. Para restaurar, escolha o arquivo: o que estiver nele substitui o registro de mesmo nome aqui, e o resto fica como está.</p>
+      <label class="toggle" style="margin-top:0"><input type="checkbox" id="bk-fotos" checked> Incluir as fotos (arquivo maior)</label>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="bk-exp">Baixar backup</button>
+        <label class="btn ghost" id="bk-impBtn" for="bk-file" role="button" tabindex="0">Restaurar backup</label>
+        <input type="file" id="bk-file" accept=".json,application/json" multiple class="vh">
+      </div>
+      <p id="bk-ultimo" class="status hidden" style="margin-bottom:0"></p>
+      <div id="bk-status" class="status hidden" role="status"></div>
+    </div>
+   </div>
+  </section>
+</div>
+
+<!-- Editar peça -->
+<dialog id="pecaDlg"><div class="dlg">
+  <img class="big" id="pd-img" alt="">
+  <h2 id="pd-title"></h2>
+  <div class="row" style="margin:6px 0 2px">
+    <button class="btn ghost" id="pd-rot180">Desvirar (180°)</button>
+    <button class="btn ghost" id="pd-rot90">Girar 90° ↻</button>
+  </div>
+  <div class="row" style="margin:6px 0 2px">
+    <button class="btn ghost" id="pd-enq" type="button">Enquadrar a foto</button>
+    <label class="btn ghost" id="pd-trocar" for="pd-file" role="button" tabindex="0">Trocar foto</label>
+    <input type="file" id="pd-file" accept="image/*" class="vh">
+  </div>
+  <label class="f" for="pd-cat">Categoria</label>
+  <select id="pd-cat"></select>
+  <label class="f" for="pd-nome">Nome</label><input id="pd-nome" type="text">
+  <label class="f" for="pd-cor">Cor</label><input id="pd-cor" type="text">
+  <label class="f" for="pd-tecido">Tecido</label><input id="pd-tecido" type="text">
+  <label class="f" for="pd-estampa">Estampa</label><input id="pd-estampa" type="text">
+  <label class="f" for="pd-detalhe">Detalhe que distingue no armário</label><input id="pd-detalhe" type="text">
+  <label class="f" for="pd-obs">Observações (ex.: esquenta muito, está justa)</label><input id="pd-obs" type="text">
+  <div class="two" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <div><label class="f" for="pd-form">Formalidade (1 a 5)</label><input id="pd-form" type="number" min="1" max="5"></div>
+    <div><label class="f" for="pd-est">Estação</label>
+      <select id="pd-est"><option>todas</option><option>verão</option><option>meia-estação</option><option>inverno</option></select></div>
+  </div>
+  <label class="f" for="pd-par">Forma terno com</label>
+  <select id="pd-par"></select>
+  <label class="toggle hidden" id="pd-sep-l"><input type="checkbox" id="pd-sep"> Calça do terno pode ir separada (com outro blazer ou sem blazer)</label>
+  <label class="toggle"><input type="checkbox" id="pd-trib"> Adequada para o trabalho</label>
+  <label class="toggle"><input type="checkbox" id="pd-off"> Indisponível (lavanderia, costureira…)</label>
+  <div id="pd-tend" class="pd-tend hidden"><b>Fora da tendência:</b> <span id="pd-tend-mot"></span><br><button type="button" class="btn ghost sm" id="pd-tend-rm" style="margin-top:6px">Discordo: tirar a marcação</button></div>
+  <div class="acts fixo">
+    <button class="btn" id="pd-save">Salvar peça</button>
+    <button class="btn ghost" id="pd-close">Fechar</button>
+    <button class="btn ghost" id="pd-del" style="color:var(--danger);margin-left:auto">Excluir peça</button>
+  </div>
+</div></dialog>
+
+<!-- Ajuda -->
+<dialog id="helpDlg"><div class="dlg">
+  <h2>Como usar</h2>
+  <p>O básico: cadastre as peças com fotos, preencha Meu estilo (com a cidade) e peça o look. Tudo fica só neste aparelho. Toque num tema para ver os detalhes.</p>
+  <details><summary>Instalar no celular</summary><p>No Android (Chrome): abra o endereço do app, toque nos três pontinhos ⋮ e em Instalar app (ou Adicionar à tela inicial). No iPhone (Safari): toque em Compartilhar e em Adicionar à Tela de Início. Depois de instalado, o app abre sem a barra do navegador e funciona sem internet (só a previsão do tempo e a IA precisam de conexão). Quando houver versão nova, ela é baixada sozinha e vale na próxima vez que o app for aberto.</p></details>
+  <details><summary>Onde ficam os dados</summary><p>Peças, fotos, looks, mala e estilo ficam guardados só neste aparelho, no armazenamento do navegador. Não há conta, login nem servidor do app. Os dados pessoais tratados são só os que você cadastra (fotos e descrições das peças, looks, viagens, cidade e o que escrever em Meu estilo), para montar os looks, e ficam guardados enquanto você quiser: apague peças, looks e a mala quando quiser, ou tudo de uma vez. Não escreva dados sensíveis (saúde, documentos) nas observações ou no estilo. Como tudo fica no aparelho: cada aparelho tem o seu guarda-roupa; limpar os dados do navegador ou desinstalar o app apaga tudo; e o backup é a sua cópia de segurança. Em Configurações (ícone de engrenagem), Apagar todos os dados deste aparelho apaga tudo de uma vez, inclusive a chave da IA.</p></details>
+  <details><summary>Backup e migração</summary><p>Em Meu estilo, Baixar backup salva um arquivo com tudo (peças, fotos na qualidade do app, looks, histórico, mala e estilo). Faça depois de cadastrar muitas peças e, fora isso, uma vez por mês; o app avisa quando o último backup passa de 30 dias. Guarde o arquivo num lugar seguro, porque ele tem seus dados. A chave da IA e o diagnóstico nunca vão no backup.</p><p>Restaurar backup aceita os arquivos deste app e os do app Guarda-roupas que rodava no Claude (inclusive backups em várias partes: escolha todas as partes de uma vez). O que estiver no arquivo substitui o registro de mesmo nome aqui, as fotos que faltarem são gravadas, e nada que já esteja aqui é apagado. Para trocar de celular: baixe o backup no antigo, instale o app no novo e restaure.</p></details>
+  <details><summary>IA opcional (chave da API)</summary><p>Sem chave, o app funciona inteiro por regras, no próprio aparelho (veja Sem IA, abaixo). Com uma chave da API da Anthropic, os looks, a mala e o cadastro passam a ser feitos pela IA, que vê as fotos das peças novas e escreve as dicas de como usar.</p><p>Como obter a chave: crie uma conta em console.anthropic.com, cadastre um meio de pagamento (a API é paga por uso, à parte de qualquer assinatura do Claude), vá em API Keys, crie uma chave e copie. No app, abra Configurações, cole a chave e toque em Salvar chave: o app testa a chave antes de guardar (o teste não gasta créditos). Testar confere a chave; Apagar chave tira a chave do aparelho e o app volta às regras.</p><p>Custo: cada look custa alguns centavos de dólar, conforme o tamanho do guarda-roupa; o cadastro de fotos custa um pouco mais, porque as fotos vão para a IA. O custo é de quem é dono da chave. No Console da Anthropic dá para definir um limite de gasto mensal.</p><p>O que sai do aparelho com a chave ligada: a lista de peças (códigos, nomes, cores, tecidos, observações), o seu perfil de Meu estilo, o pedido e o clima do dia; no cadastro, as fotos das peças novas. Tudo vai direto do aparelho para a Anthropic, sem passar por nenhum outro servidor. A chave fica guardada só neste aparelho e não vai no backup. Não escreva dados pessoais sensíveis nos campos de estilo ou nas observações.</p><p>Se a IA falhar (sem crédito, sem internet, serviço sobrecarregado), o app avisa e oferece Montar por regras, sem IA.</p></details>
+  <details><summary>Sem IA: como o app monta</summary><p>Sem a chave, o app escolhe as peças por regras: a formalidade pedida pela ocasião (trabalho, reunião, passeio, academia, praia, jantar…), o clima, as peças paradas há mais tempo e a combinação de cores (neutros com tudo; no máximo uma cor forte; cinto da cor do sapato). Valem as mesmas regras de descanso, rodízio, blazer, gravata e terno. O "como usar" é uma frase curta montada pelas regras. Ajustar entende pedidos simples: códigos de peças (“troca a C03”, “a P02 está na lavanderia”), “mais formal”, “mais casual”, “sem blazer”, “sem gravata” e tipos de peça (“sem camiseta”, “nada de jeans”). No cadastro, as peças entram em Outros, sem nome: abra cada uma e preencha categoria, nome, cor e formalidade. A mala por regras faz um look por dia, repetindo calças, blazers e sapatos e variando as camisas. O cadastro manual e as regras funcionam sem internet.</p></details>
+  <details><summary>1. Cadastre as peças</summary><p>Na aba Peças, toque no botão + redondo (canto de baixo, à direita) e escolha várias fotos de uma vez (ou tire na hora). Uma peça por foto, estendida ou no cabide, com luz natural e fundo liso. Com a IA, ela identifica categoria, cor, tecido e um detalhe que distingue cada peça, e dá um código: C camisa, P calça, B bermuda, K casaco ou malha, S sapato, A acessório. Sem a IA, preencha esses dados na ficha da peça.</p></details>
+  <details><summary>2. Confira o cadastro</summary><p>Toque numa peça para corrigir o que foi identificado. Se a foto estiver de cabeça para baixo ou deitada, use Desvirar ou Girar 90° na ficha. Se a peça ficou pequena na foto, toque em Enquadrar a foto. Trocar foto põe uma foto nova na mesma peça, sem mudar o código nem os dados. Toque na foto da ficha para ver em tela cheia. O campo “detalhe” ajuda a achar a peça no armário. Se uma peça do look estiver na lavanderia, diga no campo de ajuste (“a C07 está na lavanderia”): ela é trocada e não volta para aquela data. A opção Indisponível na ficha é para ausências longas, como conserto.</p></details>
+  <details><summary>Peças do trabalho</summary><p>Na aba Peças, toque nos três pontinhos ⋮ (Mais opções), depois em Marcar peças do trabalho, e vá tocando nas peças que você usa no trabalho; elas ganham a etiqueta “Trabalho”. Quando o pedido for de trabalho, só essas peças entram (mais cintos, relógios e óculos, que não precisam de marcação). Sem nenhuma peça marcada, vale qualquer peça adequada. Todo look de trabalho leva blazer ou paletó (para dispensar uma vez, escreva “sem blazer”) e, havendo gravata marcada, uma gravata: no terno, no look; fora dele, “para levar junto”.</p></details>
+  <details><summary>Reunião, sessão ou evento</summary><p>No Montar look, marque “Hoje tenho reunião, sessão ou evento” (o texto muda com a data escolhida em Quando) para o look vir com terno completo e gravata. Sem a marcação, um pedido de trabalho é expediente comum: chino ou calça social com blazer. Escrever “reunião” ou “sessão” junto com “trabalho” no pedido também vale.</p></details>
+  <details><summary>Ternos</summary><p>Fotografe o paletó e a calça separados. Depois, na ficha de um deles, escolha o par em “Forma terno com”; o vínculo vale para os dois. A calça do terno só entra junto com o próprio paletó; o app confere cada look e corrige. Exceção: marque “Calça do terno pode ir separada” nos ternos de algodão ou malha.</p></details>
+  <details><summary>3. Diga seu estilo</summary><p>Na aba Meu estilo, preencha a cidade (para a previsão do tempo), o dress code, as cores e o caimento. Com a IA, o campo Referências atuais guarda as tendências da estação; o botão Atualizar tendências pede à IA as referências e as peças datadas, mostra uma prévia e só grava quando você toca em Salvar. As peças datadas ganham o selo Fora da tendência; continuam nos looks, mas a IA prefere as outras. Se discordar, abra a ficha e toque em Discordo: a peça não é marcada de novo. Sem a chave, as tendências ficam desligadas.</p></details>
+  <details><summary>4. Peça o look</summary><p>Escreva o pedido (por exemplo “trabalho amanhã”, “jantar em Gramado no sábado”, “academia”) e escolha Hoje, Amanhã ou Outra data (até 14 dias). Em branco, também funciona: o app monta um look do dia a dia. Temperatura e tempo ficam em “Ajustar clima (opcional)”; em branco, o app usa a previsão. Você recebe um look principal e uma alternativa, com as fotos das peças. Toque numa foto para ver em tela cheia. A barra embaixo tem Usei hoje (ou Vou usar), a estrela para favoritar, Ajustar e Outro. A cidade do look é a de Meu estilo; no modo viagem, o destino. Ela muda quando o pedido cita outra cidade com “em” ou “para” e o nome com inicial maiúscula (“jantar em Gramado”).</p></details>
+  <details><summary>Critique à vontade</summary><p>Toque em Ajustar e escreva o que não ficou bom (“a C07 é azul-marinho”, “muito casual”, “sem camiseta”). Ajustar look mantém o look e troca o que você pediu; Montar outro faz um look novo seguindo o que você escreveu. Peças e tipos recusados não voltam nos ajustes seguintes do mesmo pedido. Gostos gerais (“prefiro…”, “nunca…”) viram aprendizado em Meu estilo; aparece “Aprendi: …” para você conferir.</p></details>
+  <details><summary>5. Registre e rodízio</summary><p>“Usei hoje” guarda o look no histórico, e o app usa isso para variar: camisas e camisetas descansam 10 dias e gravatas 7; calças, bermudas, blazers e sapatos, 4 dias; a mesma combinação completa não volta em 14 dias; e o app prefere as peças paradas há mais tempo. No modo viagem essas regras ficam desligadas. Só conta o que você marcar como usado.</p></details>
+  <details><summary>Usos (academia, praia, jogo…)</summary><p>Em Configurações, a lista de Usos define grupos de peças especiais, uma linha por uso, no formato “nome: palavras” (por exemplo “academia: treino, corrida”). A peça entra no uso quando as observações dela citam o nome ou uma das palavras; essas peças só vão para o look quando o pedido cita o uso. Peças com “dia a dia” ou “passeio” nas observações valem sempre. O filtro Uso, na aba Peças, segue essa lista.</p></details>
+  <details><summary>Salvos e resumo</summary><p>Na aba Salvos, escolha Looks ou Resumo. Recentes mostra os looks usados e os favoritos; Favoritos, só os favoritos. O Resumo mostra quantas peças há em cada categoria, as mais usadas, as paradas há mais de 3 meses, as separadas e as lacunas apontadas nos looks. Os números são clicáveis: cada um abre a aba Peças já filtrada. Se você já tiver uma peça da lista de lacunas, toque em Já tenho.</p></details>
+  <details><summary>Viagem</summary><p>Na aba Viagem, informe destino, data de ida, dias, tipo de viagem, bagagem e programação, e toque em Montar mala. Em viagem a trabalho valem as regras de trabalho; em “com reuniões ou eventos”, os dias indicados na programação (ou todos) levam terno. Com Temperaturas em branco, o app usa a previsão do destino para cada dia (até cerca de duas semanas à frente); para viagens mais distantes, o clima típico. Marque cada peça ao guardar, tire ou acrescente peças e toque em Rever looks. Ajustar mala muda a mala a partir de um pedido (sem a IA, entende peças citadas pelo código). Ao viajar, toque em Ativar modo viagem: o Montar look passa a usar só a mala. Na volta, Encerrar viagem apaga a mala.</p></details>
+  <details><summary>Filtros, exclusão e códigos</summary><p>Na aba Peças, três listas filtram por Categoria, Tipo e Uso. Excluir várias (no menu ⋮) apaga as peças e as fotos, sem desfazer; os looks antigos continuam no histórico, e o código nunca é dado a outra peça. Se você mudar a categoria de uma peça, ela ganha um código da nova categoria, atualizado nos looks, na mala e no par de terno.</p></details>
+  <details><summary>Previsão do tempo</summary><p>A previsão vem da Open-Meteo, sem cadastro nem chave. Para consultar, o app envia só o nome da cidade (para achar o lugar) e as coordenadas. Uma previsão da mesma cidade obtida há menos de 2 horas é reaproveitada; sem conexão, o app usa a última previsão salva (e avisa de quando ela é) ou monta sem previsão. Se o lugar encontrado estiver errado, escreva a cidade com o estado (“Santa Maria, Rio Grande do Sul”) ou informe a temperatura à mão.</p></details>
+  <details><summary>Tema e diagnóstico</summary><p>O botão redondo ao lado da Ajuda troca o tema: Automático (segue o aparelho), Claro ou Escuro. Em Configurações, Diagnóstico mostra as últimas montagens (tempos, modo, tentativas e correções; sem pedidos nem respostas), só neste aparelho, e pode ser apagado.</p></details>
+  <div class="acts"><button class="btn" id="helpClose">Fechar</button></div>
+</div></dialog>
+
+<!-- Configurações -->
+<dialog id="cfgDlg"><div class="dlg">
+  <h2>Configurações</h2>
+  <div class="card">
+    <h2>IA (opcional)</h2>
+    <div class="notice" style="margin-top:8px"><strong>Antes de ligar:</strong> com a chave ativa, a lista de peças, o seu perfil de Meu estilo, o pedido e, no cadastro, as fotos das peças novas são enviados à Anthropic para montar os looks. O custo é de quem é dono da chave. A chave fica guardada só neste aparelho e não vai no backup.</div>
+    <p id="cfg-key-estado" class="status"></p>
+    <label class="f" for="cfg-key">Chave da API da Anthropic</label>
+    <input id="cfg-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…">
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="cfg-key-salvar" type="button">Salvar chave</button>
+      <button class="btn ghost" id="cfg-key-testar" type="button">Testar</button>
+      <button class="btn ghost" id="cfg-key-apagar" type="button">Apagar chave</button>
+    </div>
+    <div id="cfg-key-status" class="status hidden" role="status"></div>
+    <p class="status">Sem chave, o app funciona por regras. Veja na Ajuda como obter uma chave e quanto custa.</p>
+  </div>
+  <div class="card">
+    <h2>Usos</h2>
+    <label class="f" for="cfg-usos">Um por linha: nome: palavras das observações e do pedido</label>
+    <textarea id="cfg-usos" rows="4" placeholder="academia: treino, corrida"></textarea>
+    <div class="row" style="margin-top:10px"><button class="btn" id="cfg-usos-salvar" type="button">Salvar usos</button><button class="btn ghost" id="cfg-usos-padrao" type="button">Voltar ao padrão</button></div>
+    <p id="cfg-usos-ok" class="status hidden" role="status"></p>
+  </div>
+  <div class="card">
+    <h2>Diagnóstico</h2>
+    <p class="status" id="cfg-diag-n"></p>
+    <div class="row"><button class="btn ghost" id="cfg-diag-ver" type="button">Ver</button><button class="btn ghost" id="cfg-diag-apagar" type="button">Apagar diagnóstico</button></div>
+    <pre id="cfg-diag" class="hidden" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:240px;overflow:auto"></pre>
+  </div>
+  <div class="card">
+    <h2>Dados deste aparelho</h2>
+    <p class="status">Apaga peças, fotos, looks, mala, estilo, usos e a chave da IA. Faça um backup antes.</p>
+    <button class="btn ghost" id="cfg-apagar-tudo" type="button" style="color:var(--danger)"></button>
+  </div>
+  <p class="status" id="cfg-versao"></p>
+  <div class="acts"><button class="btn" id="cfgClose" type="button">Fechar</button></div>
+</div></dialog>
+
+<script src="js/dados.js"></script>
+<script src="js/ia.js"></script>
+<script src="js/clima.js"></script>
+<script src="js/regras.js"></script>
+<script src="js/app.js"></script>
+<script src="js/registro-sw.js"></script>
+</body>
+</html>

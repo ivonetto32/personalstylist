@@ -1,0 +1,292 @@
+/* Testes headless (Playwright + Chromium) com guarda-roupa fictício.
+   Uso: na pasta do projeto, `node tests/e2e.js` (sobe um servidor local na porta 8766).
+   A Open-Meteo e a API da Anthropic são simuladas; qualquer outro endereço externo faz o teste falhar. */
+"use strict";
+const {chromium}=require("playwright");
+const http=require("http"),fs=require("fs"),path=require("path"),os=require("os");
+const {backup,backupEmPartes,png}=require("./dados-ficticios");
+const RAIZ=path.resolve(__dirname,"..");const PORTA=8766;const URL_APP=`http://127.0.0.1:${PORTA}/index.html`;
+const TIPOS={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json",".webmanifest":"application/manifest+json",".png":"image/png",".woff2":"font/woff2"};
+let swAlterado=null;/* para o teste de versão nova do service worker */
+const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split("?")[0]);if(p==="/")p="/index.html";
+  const f=path.join(RAIZ,p);if(!f.startsWith(RAIZ)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end()}
+  let corpo=fs.readFileSync(f);if(p==="/sw.js"&&swAlterado)corpo=Buffer.from(swAlterado(corpo.toString()));
+  r.writeHead(200,{"content-type":TIPOS[path.extname(f)]||"application/octet-stream","cache-control":"no-cache"});r.end(corpo)});
+
+let ok=0,falhas=0;const log=[];
+function confere(cond,msg,extra){if(cond){ok++;log.push("  ok  "+msg)}else{falhas++;log.push("  FALHOU  "+msg+(extra?" — "+extra:""))}}
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"ps-teste-"));
+function arquivo(nome,obj){const f=path.join(tmp,nome);fs.writeFileSync(f,typeof obj==="string"?obj:JSON.stringify(obj));return f}
+
+/* Previsão simulada: 16 dias a partir de hoje */
+let clima={max:24,min:15,codigo:1,chuva:10};
+function hojeIso(off=0){const d=new Date();d.setDate(d.getDate()+off);return d.toISOString().slice(0,10)}
+function previsaoSimulada(){const dias=[...Array(16)].map((_,i)=>hojeIso(i));const horas=[];dias.forEach(d=>{for(let h=0;h<24;h++)horas.push(d+"T"+String(h).padStart(2,"0")+":00")});
+  return {daily:{time:dias,temperature_2m_max:dias.map(()=>clima.max),temperature_2m_min:dias.map(()=>clima.min),weather_code:dias.map(()=>clima.codigo),precipitation_probability_max:dias.map(()=>clima.chuva),wind_speed_10m_max:dias.map(()=>12)},
+    hourly:{time:horas,temperature_2m:horas.map(()=>clima.max-2),precipitation_probability:horas.map(()=>clima.chuva),weather_code:horas.map(()=>clima.codigo)},
+    current:{time:hojeIso()+"T09:00",temperature_2m:clima.max-3,apparent_temperature:clima.max-3,relative_humidity_2m:60,wind_speed_10m:10,weather_code:clima.codigo}}}
+/* Anthropic simulada: fila de respostas programadas; guarda o que foi enviado */
+const CHAVE_TESTE="sk-ant-api03-"+"x".repeat(40);
+let filaIA=[];const enviados=[];
+async function prepararRotas(ctx,externos){
+  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,async rt=>{const u=new URL(rt.request().url());
+    if(u.hostname==="geocoding-api.open-meteo.com")return rt.fulfill({json:{results:[{name:"Cidade Exemplo",latitude:-25.4,longitude:-49.2,admin1:"Estado Exemplo",country:"Brasil",country_code:"BR"}]}});
+    if(u.hostname==="api.open-meteo.com")return rt.fulfill({json:previsaoSimulada()});
+    if(u.hostname==="api.anthropic.com"){const h=rt.request().headers();
+      if(h["x-api-key"]!==CHAVE_TESTE)return rt.fulfill({status:401,json:{type:"error",error:{type:"authentication_error",message:"invalid x-api-key"}}});
+      if(h["anthropic-dangerous-direct-browser-access"]!=="true")return rt.fulfill({status:400,json:{error:{message:"cors"}}});
+      if(u.pathname==="/v1/models")return rt.fulfill({json:{data:[{id:"modelo"}],has_more:false}});
+      const corpo=JSON.parse(rt.request().postData()||"{}");enviados.push(corpo);
+      const prox=filaIA.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
+      if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
+      return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"end_turn",content:[{type:"text",text:typeof prox==="string"?prox:JSON.stringify(prox)}],usage:{input_tokens:1,output_tokens:1}}})}
+    externos.push(u.href);return rt.abort()});
+}
+const esperaPronto=p=>p.waitForFunction(()=>typeof state!=="undefined"&&state.ready&&state.perfilLoaded!==undefined);
+async function restaurarArquivos(p,arqs){
+  await p.click('nav button[data-tab="perfil"]');await p.setInputFiles("#bk-file",arqs);
+  await p.waitForSelector("#bk-status button.btn:not(.ghost)",{timeout:10000});await p.click("#bk-status button.btn:not(.ghost)");
+  await p.waitForFunction(()=>/restaurad|Restaura[çc][aã]o conclu|registros restaurados/i.test(document.querySelector("#bk-status").textContent),null,{timeout:30000});
+  return p.textContent("#bk-status");
+}
+async function montar(p,{pedido="",quando="0",evento=false,critica,outro}={}){
+  await p.click('nav button[data-tab="look"]');
+  /* Marca o fim de cada montagem (montar() tem passos assíncronos antes de ligar state.montando) */
+  await p.evaluate(()=>{if(!window.__emb){const orig=montar;montar=async(...a)=>{try{return await orig(...a)}finally{window.__fim=true}};window.__emb=true}window.__fim=false});
+  if(critica!==undefined||outro){await p.evaluate(([c,o])=>{montar(c,o?{novo:true}:undefined)},[critica,outro])}
+  else{
+    await p.evaluate(()=>{const e=document.querySelector("#askEdit");if(e&&!document.querySelector("#askRes").classList.contains("hidden"))e.click()});
+    await p.fill("#ocasiao",pedido);await p.click(`.qchip[data-q="${quando}"]`);
+    await p.setChecked("#evento",evento);await p.click("#montarBtn");
+  }
+  await p.waitForFunction(()=>window.__fim===true,null,{timeout:30000});await p.waitForTimeout(100);
+  return p.evaluate(()=>state.current&&{principal:state.current.principal,alternativa:state.current.alternativa,avisos:state.current.avisos,notas:state.current.notas,previsao:state.current.previsao,prevErro:state.current.prevErro,agenda:state.current.agenda,status:document.querySelector("#lookStatus").textContent});
+}
+const cods=l=>(l&&l.pecas)||[];
+/* Zera o histórico e a memória do pedido entre os cenários (looks usados, recusas, sugestões recentes) */
+async function limparHistorico(p){await p.evaluate(async()=>{const snap=await state.col.get();
+  for(const d of snap.docs){const v=d.data();if(v.kind==="look"||["pedido","fora_hoje","sugestoes"].includes(d.id))await state.col.doc(d.id).delete()}
+  state.feitos=new Set();state.current=null;state.pedido=null});await p.waitForTimeout(200)}
+const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
+
+(async()=>{
+  await new Promise(r=>srv.listen(PORTA,"127.0.0.1",r));
+  const nav=await chromium.launch();const externos=[];const erros=[];
+  const novaPagina=async ctx=>{const p=await ctx.newPage();p.on("pageerror",e=>erros.push(e.message));p.on("console",m=>{if(m.type()==="error"&&!/Failed to load resource|net::ERR|example\.com/.test(m.text()))erros.push(m.text())});return p};
+  try{
+    /* ---------- 1. Restaurar backup no formato atual (arquivo único, com fotos) ---------- */
+    log.push("Backup: arquivo único");
+    let ctx=await nav.newContext({serviceWorkers:"block"});await prepararRotas(ctx,externos);let p=await novaPagina(ctx);
+    await p.goto(URL_APP);await esperaPronto(p);
+    const txt=await restaurarArquivos(p,[arquivo("guarda-roupas-backup-teste.json",backup())]);
+    await p.waitForFunction(()=>state.pieces.length>=28);
+    confere(await p.evaluate(()=>state.pieces.length)===28,"28 peças restauradas",txt);
+    await p.click('nav button[data-tab="pecas"]');await p.waitForTimeout(500);
+    const fotosOk=await p.evaluate(()=>[...document.querySelectorAll("#pecasGrid img")].filter(i=>i.complete&&i.naturalWidth>0).length);
+    confere(fotosOk===28,"fotos restauradas aparecem (blob no IndexedDB)",String(fotosOk));
+    confere(await p.evaluate(()=>state.perfil.cidade)==="Cidade Exemplo","perfil restaurado");
+
+    /* ---------- 2. Cadastro de foto sem chave ---------- */
+    log.push("Cadastro sem chave");
+    await p.setInputFiles("#fileIn",[{name:"nova1.png",mimeType:"image/png",buffer:png([200,30,30])},{name:"nova2.png",mimeType:"image/png",buffer:png([30,200,30])}]);
+    await p.waitForFunction(()=>state.pieces.length===30,null,{timeout:15000});
+    const novas=await p.evaluate(()=>state.pieces.filter(x=>x.cat==="O").map(x=>x.code));
+    confere(novas.length===2,"2 peças novas entram em Outros, sem IA",novas.join(","));
+    confere(/Sem a chave/.test(await p.textContent("#addStatus")),"aviso explica o cadastro sem IA",await p.textContent("#addStatus"));
+    confere(await p.evaluate(()=>[...document.querySelectorAll("#pecasGrid img")].filter(i=>i.complete&&i.naturalWidth>0).length)===30,"fotos novas aparecem");
+    /* Arquivo que não é imagem é recusado */
+    await p.setInputFiles("#fileIn",[{name:"x.txt",mimeType:"text/plain",buffer:Buffer.from("teste")}]);await p.waitForTimeout(400);
+    confere(await p.evaluate(()=>state.pieces.length)===30,"arquivo que não é imagem não vira peça");
+    await p.evaluate(async()=>{for(const x of state.pieces.filter(x=>x.cat==="O"))await state.col.doc(x._id).delete()});
+
+    /* ---------- 3. Montar look por regras ---------- */
+    log.push("Montar look sem chave (regras)");
+    const TRAB=new Set(["C1","C2","C3","P1","P2","P3","K1","K2","K3","S1","S2","A1","A2","A3","A4","A5"]);
+    let r=await montar(p,{pedido:"trabalho"});
+    confere(!!r&&temCat(r.principal,"C")&&temCat(r.principal,"P")&&temCat(r.principal,"S"),"trabalho: look completo",JSON.stringify(r&&r.principal));
+    confere(cods(r.principal).every(c=>TRAB.has(c))&&cods(r.alternativa).every(c=>TRAB.has(c)),"trabalho: só peças marcadas (e cintos/relógio)",cods(r.principal)+" / "+cods(r.alternativa));
+    confere(cods(r.principal).some(c=>["K1","K2","K3"].includes(c)),"trabalho: com blazer");
+    confere(cods(r.principal).some(c=>["A1","A2"].includes(c)),"trabalho: com gravata");
+    confere(!(cods(r.principal).includes("P2")&&!cods(r.principal).includes("K2")),"calça do terno só com o paletó");
+    confere(r.agenda&&r.agenda.evento===false,"sem marcação: expediente comum");
+    confere(/Cidade Exemplo|máxima/.test(String(r.previsao)),"previsão usada (Open-Meteo simulada)",String(r.previsao).slice(0,80));
+    confere(cods(r.alternativa).length>0&&cods(r.alternativa).join()!==cods(r.principal).join(),"alternativa diferente do principal");
+    confere(await p.evaluate(()=>!!document.querySelector("#lookOut img")),"look aparece com fotos");
+    confere(!(await p.textContent("#lookStatus")).includes("undefined"),"sem 'undefined' na tela");
+
+    r=await montar(p,{pedido:"trabalho",evento:true});
+    confere(cods(r.principal).includes("K2")&&cods(r.principal).includes("P2"),"reunião marcada: terno completo",cods(r.principal).join());
+    confere(cods(r.principal).some(c=>["A1","A2"].includes(c)),"reunião: gravata no look");
+    confere(r.agenda&&r.agenda.evento===true,"reunião marcada vai para o contexto");
+    confere(/Amanh/.test(await p.evaluate(()=>{document.querySelector('.qchip[data-q="1"]').click();return document.querySelector("#eventoTxt").textContent})),"texto da opção muda com a data (Amanhã)");
+    await p.click('.qchip[data-q="0"]');
+
+    r=await montar(p,{pedido:"passeio no parque"});
+    confere(!!r&&temCat(r.principal,"S")&&!cods(r.principal).some(c=>["A1","A2"].includes(c)),"passeio: sem gravata",cods(r.principal).join());
+    confere(!cods(r.principal).some(c=>["C6","C7","P5","B2","S4"].includes(c)),"passeio: sem peças de academia");
+
+    r=await montar(p,{pedido:"academia"});
+    const ACAD=new Set(["C6","C7","P5","B2","S4"]);
+    confere(cods(r.principal).filter(c=>/^[CPBS]/.test(c)).every(c=>ACAD.has(c)),"academia: só peças de academia",cods(r.principal).join());
+
+    r=await montar(p,{pedido:""});
+    confere(!!r&&temCat(r.principal,"S")&&(temCat(r.principal,"P")||temCat(r.principal,"B")),"pedido em branco: monta look do dia a dia",cods(r.principal).join());
+
+    /* Ajustar e Montar outro */
+    log.push("Ajustar, Montar outro, descanso e rodízio");
+    r=await montar(p,{pedido:"trabalho"});const antes=cods(r.principal);const cam=antes.find(c=>c[0]==="C");
+    let r2=await montar(p,{critica:"troca a "+cam});
+    confere(!cods(r2.principal).includes(cam)&&!cods(r2.alternativa).includes(cam),"Ajustar: peça recusada sai",cam+" → "+cods(r2.principal));
+    const r3=await montar(p,{outro:true});
+    confere(!cods(r3.principal).includes(cam),"Montar outro: a recusada não volta",cods(r3.principal).join());
+    const cimaP=c=>cods(c.principal).filter(x=>/^[CPB]/.test(x)).join();
+    const rp=await montar(p,{pedido:"passeio no sábado"}),rp2=await montar(p,{outro:true});
+    confere(cimaP(rp2)!==cimaP(rp),"Montar outro: troca a parte de cima ou a calça",cimaP(rp)+" vs "+cimaP(rp2));
+    r2=await montar(p,{critica:"a C1 está na lavanderia"});
+    confere(!cods(r2.principal).includes("C1"),"Ajustar: indisponível não entra");
+    /* Usei hoje: as peças usadas descansam no mesmo dia */
+    r=await montar(p,{pedido:"trabalho"});const usado=cods(r.principal);
+    await p.click(".lk-bar .btn:not(.ghost)");await p.waitForFunction(()=>state.looks.some(l=>l.usadoEm===today()&&l.kind==="look"));
+    r2=await montar(p,{pedido:"trabalho"});
+    const camUsada=usado.find(c=>c[0]==="C");
+    confere(!cods(r2.principal).includes(camUsada),"descanso: camisa usada hoje não volta",camUsada+" / "+cods(r2.principal));
+    await limparHistorico(p);
+    /* Rodízio: com camisas de trabalho descansando, a que está há mais tempo parada é preferida */
+    await p.evaluate(async()=>{for(const [i,c] of ["C1","C2"].entries()){await state.col.doc("look_rod"+i).set({kind:"look",pecas:[c,"P3","S2","A4","K1","A1"],ocasiao:"trabalho",porque:"",criadoEm:new Date().toISOString(),usadoEm:today(-1-i),favorito:false})}});
+    await p.waitForTimeout(300);r2=await montar(p,{pedido:"trabalho",quando:"1"});
+    confere(cods(r2.principal).includes("C3"),"rodízio: camisa parada há mais tempo (C3)",cods(r2.principal).join());
+    await p.click('.qchip[data-q="0"]');
+
+    /* Mala por regras */
+    log.push("Mala por regras");
+    await p.click('nav button[data-tab="viagem"]');
+    await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-ida",hojeIso(2));await p.fill("#vg-dias","3");
+    await p.selectOption("#vg-tipo","trab_reun");await p.selectOption("#vg-bag","mao");await p.fill("#vg-prog","1 reunião");
+    await p.click("#vg-montar");await p.waitForFunction(()=>state.viagem&&state.viagem.plano&&state.viagem.plano.length,null,{timeout:20000});
+    const vg=await p.evaluate(()=>state.viagem);
+    confere(vg.plano.length===3,"mala: um look por dia",String(vg.plano.length));
+    confere(vg.plano.filter(d=>d.tipo==="terno").length===1,"mala: 1 dia de terno (programação)");
+    confere(vg.plano.filter(d=>d.tipo!=="lazer").every(d=>d.pecas.every(c=>TRAB.has(c))),"mala: looks de trabalho só com peças marcadas");
+    confere(vg.pecas.filter(c=>c[0]==="S").length<=2,"mala de mão: até 2 pares de sapato",vg.pecas.join());
+    confere((vg.previsao||[]).length===3,"mala: previsão por dia (Open-Meteo)",String((vg.previsao||[]).length));
+    confere(!/AccuWeather/.test(await p.textContent("#vg-out")),"sem AccuWeather na tela");
+    await p.evaluate(()=>replanMala("ajustar","sem a C2"));await p.waitForFunction(()=>!vgBusy);
+    confere(!(await p.evaluate(()=>state.viagem.pecas)).includes("C2"),"Ajustar mala sem IA: peça citada sai");
+    await p.evaluate(()=>replanMala("rever"));await p.waitForFunction(()=>!vgBusy);
+    confere(await p.evaluate(()=>state.viagem.plano.every(d=>d.pecas.every(c=>state.viagem.pecas.includes(c)))),"Rever looks: só peças da mala");
+    await p.evaluate(()=>apagarMala());await p.waitForFunction(()=>!state.viagem);
+
+    /* ---------- 4. Chave simulada ---------- */
+    log.push("IA com chave simulada");
+    await p.click("#cfgBtn");await p.fill("#cfg-key","sk-ant-errada-"+"y".repeat(30));await p.click("#cfg-key-salvar");
+    await p.waitForFunction(()=>/Nada foi salvo|recusada/.test(document.querySelector("#cfg-key-status").textContent));
+    confere(!(await p.evaluate(()=>IA.ativa())),"chave recusada não é salva");
+    await p.fill("#cfg-key",CHAVE_TESTE);await p.click("#cfg-key-salvar");
+    await p.waitForFunction(()=>/salva neste aparelho/.test(document.querySelector("#cfg-key-status").textContent));
+    confere(await p.evaluate(()=>IA.ativa()),"chave válida salva");
+    confere(await p.inputValue("#cfg-key")==="","campo da chave é limpo depois de salvar");
+    confere(/Anthropic/.test(await p.textContent("#cfgDlg .notice")),"aviso fixo sobre o envio à Anthropic");
+    await p.click("#cfgClose");
+    await limparHistorico(p);
+    const lookIA=(pr,al)=>({principal:{pecas:pr,porque:"Camisa para dentro."},alternativa:{pecas:al,porque:"Mangas dobradas."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]});
+    /* resposta válida */
+    filaIA=[lookIA(["K1","C2","P3","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"])];
+    r=await montar(p,{pedido:"trabalho"});
+    confere(cods(r.principal).slice().sort().join()==="A1,A4,C2,K1,P3,S2","IA: look da resposta",cods(r.principal).join());
+    const env=enviados[enviados.length-1];const txtEnv=JSON.stringify(env);
+    confere(env&&env.model&&!/sk-ant/.test(txtEnv),"IA: a chave não vai no corpo",env&&env.model);
+    confere(!/peca_|foto_|data:image|blob:/.test(txtEnv),"IA: sem fotos nem ids internos no pedido do look");
+    confere(/Pessoa fictícia|PERFIL/.test(txtEnv)&&/C1/.test(txtEnv),"IA: vão perfil e peças");
+    /* formato errado → mensagem, ver resposta, e botão de regras */
+    filaIA=["isto não é json","nem isto"];
+    r=await montar(p,{pedido:"trabalho"});
+    const st=await p.textContent("#lookStatus");
+    confere(/formato|n[aã]o conseguiu ler/i.test(st),"IA: formato errado avisa",st.slice(0,120));
+    confere(await p.evaluate(()=>[...document.querySelectorAll("#lookStatus button")].some(b=>/regras/.test(b.textContent))),"IA: oferece montar por regras");
+    await p.evaluate(()=>{window.__fim=false;[...document.querySelectorAll("#lookStatus button")].find(b=>/regras/.test(b.textContent)).click()});
+    await p.waitForFunction(()=>window.__fim===true);await p.waitForTimeout(200);
+    confere(await p.evaluate(()=>state.current&&state.current.principal.pecas.length>0),"montar por regras depois da falha");
+    /* peça proibida (C4 não é de trabalho; P2 sem paletó) → o app corrige */
+    filaIA=[lookIA(["K1","C4","P2","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"]),lookIA(["K1","C4","P2","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"])];
+    r=await montar(p,{pedido:"trabalho"});
+    confere(!cods(r.principal).includes("C4"),"IA: peça não marcada sai do look de trabalho",cods(r.principal).join());
+    confere(!(cods(r.principal).includes("P2")&&!cods(r.principal).includes("K2")),"IA: calça do terno corrigida",cods(r.principal).join());
+    confere((r.avisos||[]).length>0||/Troquei|Tirei|troc/i.test(await p.textContent("#lookOut")),"IA: correção avisada na tela");
+    /* sem crédito → mensagem e regras */
+    filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];
+    r=await montar(p,{pedido:"passeio"});
+    confere(/sem cr[eé]dito/i.test(await p.textContent("#lookStatus")),"IA: sem crédito avisa");
+    /* XSS: texto da IA aparece como texto */
+    filaIA=[{...lookIA(["C5","B1","S3"],["C8","P4","S3"]),principal:{pecas:["C5","B1","S3"],porque:'<img src=x onerror="window.__xss=1">Use solto.'}}];
+    r=await montar(p,{pedido:"passeio"});
+    confere(await p.evaluate(()=>!window.__xss&&!document.querySelector('#lookOut img[src="x"]')),"IA: resposta exibida como texto (sem HTML)");
+    /* tendências: prévia, nada grava sem Salvar */
+    filaIA=[{tendencias:"Alfaiataria leve e tons terrosos.",pecas:[{code:"P4",motivo:"lavagem datada"}]}];
+    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"));
+    confere(await p.evaluate(()=>!state.tendRev&&!(state.perfil.tendencias)),"tendências: prévia não grava sozinha");
+    await p.click("#pf-tend-prev .btn:not(.ghost)");await p.waitForFunction(()=>state.tendRev&&state.tendRev.pecas.length===1);
+    confere(await p.inputValue("#pf-tendencias")==="Alfaiataria leve e tons terrosos.","tendências: salvas com o toque");
+    /* apagar chave */
+    await p.click("#cfgBtn");await p.click("#cfg-key-apagar");await p.waitForTimeout(200);
+    confere(!(await p.evaluate(()=>IA.ativa())),"Apagar chave desliga a IA");
+    confere(await p.isDisabled("#pf-tend-btn"),"sem chave, Atualizar tendências fica desligado");
+    await p.click("#cfgClose");
+    /* Backup exportado não leva a chave nem o diagnóstico */
+    await p.evaluate(()=>IA.salvar("sk-ant-api03-"+"x".repeat(40)));
+    const dl=p.waitForEvent("download");await p.click("#bk-exp");const d=await dl;const conteudo=fs.readFileSync(await d.path(),"utf8");
+    confere(/^personal-stylist-backup-\d{4}-\d{2}-\d{2}\.json$/.test(d.suggestedFilename()),"backup: nome do arquivo",d.suggestedFilename());
+    confere(!/sk-ant/.test(conteudo)&&!/"diagnostico"/.test(conteudo),"backup: sem chave e sem diagnóstico");
+    const bk=JSON.parse(conteudo);confere(bk.app==="guarda-roupas"&&bk.versao===1&&Object.keys(bk.fotos).length===28,"backup: mesmo formato, com fotos");
+    await p.evaluate(()=>IA.apagar());
+    /* CSP: endereço fora da lista é bloqueado pelo navegador */
+    const csp=await p.evaluate(async()=>{let v="";document.addEventListener("securitypolicyviolation",e=>{v=e.blockedURI},{once:true});try{await fetch("https://example.com/x")}catch{}await new Promise(r=>setTimeout(r,100));return v});
+    confere(/example\.com/.test(csp),"CSP bloqueia endereço fora da lista",csp);
+    await ctx.close();
+
+    /* ---------- 5. Backup em partes ---------- */
+    log.push("Backup em partes");
+    ctx=await nav.newContext({serviceWorkers:"block"});await prepararRotas(ctx,externos);p=await novaPagina(ctx);
+    await p.goto(URL_APP);await esperaPronto(p);
+    const partes=backupEmPartes(3).map((b,i)=>arquivo(`guarda-roupas-backup-parte${i+1}.json`,b));
+    await restaurarArquivos(p,partes);await p.waitForFunction(()=>state.pieces.length===28);
+    await p.click('nav button[data-tab="pecas"]');await p.waitForTimeout(500);
+    confere(await p.evaluate(()=>[...document.querySelectorAll("#pecasGrid img")].filter(i=>i.complete&&i.naturalWidth>0).length)===28,"partes: 28 peças com fotos");
+    /* Arquivo inválido é recusado com mensagem */
+    await p.click('nav button[data-tab="perfil"]');await p.setInputFiles("#bk-file",[arquivo("outro-backup.json",{app:"outro",versao:1,docs:[]})]);await p.waitForTimeout(300);
+    confere(/não é um backup válido/.test(await p.textContent("#bk-status")),"backup de outro app é recusado");
+    await p.setInputFiles("#bk-file",[arquivo("proto-backup.json",'{"app":"guarda-roupas","versao":1,"exportadoEm":"x","docs":[{"id":"perfil","data":{"kind":"perfil","__proto__":{"x":1}}}]}')]);await p.waitForTimeout(300);
+    confere(await p.evaluate(()=>({}).x===undefined),"__proto__ no backup não contamina objetos");
+    await ctx.close();
+
+    /* ---------- 6. Offline e service worker ---------- */
+    log.push("Offline e service worker");
+    ctx=await nav.newContext();await prepararRotas(ctx,externos);p=await novaPagina(ctx);
+    await p.goto(URL_APP);await esperaPronto(p);
+    await p.evaluate(()=>navigator.serviceWorker.ready);await p.reload();await esperaPronto(p);
+    confere(await p.evaluate(()=>!!navigator.serviceWorker.controller),"service worker ativo");
+    const cache1=await p.evaluate(()=>caches.keys());
+    confere(cache1.length===1&&/^personal-stylist-/.test(cache1[0]),"um cache, com a versão no nome",cache1.join());
+    await restaurarArquivos(p,[arquivo("guarda-roupas-backup-off.json",backup())]);await p.waitForFunction(()=>state.pieces.length===28);
+    await ctx.setOffline(true);await p.reload();await esperaPronto(p);await p.waitForFunction(()=>state.pieces.length===28);
+    confere(true,"app abre sem internet");
+    await p.evaluate(()=>{for(const k of Object.keys(localStorage))if(/prev/.test(k))localStorage.removeItem(k)});
+    await p.evaluate(()=>state.col.doc("prev_cache").delete().catch(()=>{}));
+    r=await montar(p,{pedido:"trabalho"});
+    confere(!!r&&temCat(r.principal,"C"),"offline: look por regras");
+    confere(/conex/i.test(String(r.prevErro)+" "+(await p.textContent("#lookOut"))),"offline: avisa que a previsão não veio por falta de conexão",String(r.prevErro));
+    await ctx.setOffline(false);
+    /* versão nova: o cache antigo é apagado e a página nova é servida */
+    swAlterado=s=>s.replace(/const VERSAO="[^"]+"/,'const VERSAO="9999.01.01-1"');
+    await p.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update()});
+    await p.waitForFunction(async()=>{const k=await caches.keys();return k.length===1&&k[0]==="personal-stylist-9999.01.01-1"},null,{timeout:15000,polling:300});
+    confere(true,"versão nova: cache antigo apagado");
+    confere(await p.waitForFunction(()=>/versão nova/i.test(document.querySelector("#globalNotice").textContent),null,{timeout:8000}).then(()=>true,()=>false),"aviso de versão nova com Recarregar");
+    swAlterado=null;await ctx.close();
+
+    confere(externos.length===0,"nenhum endereço externo fora da lista",externos.slice(0,5).join(" "));
+    confere(erros.length===0,"sem erros de JavaScript",erros.slice(0,5).join(" | "));
+  }catch(e){falhas++;log.push("  ERRO  "+(e&&e.stack||e))}
+  finally{await nav.close();srv.close();fs.rmSync(tmp,{recursive:true,force:true})}
+  console.log(log.join("\n"));console.log(`\n${ok} ok, ${falhas} falha(s)`);process.exit(falhas?1:0);
+})();

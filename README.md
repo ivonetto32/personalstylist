@@ -1,0 +1,34 @@
+# Personal Stylist
+
+Assessor de guarda-roupa pessoal: cadastre as peças com fotos e peça o look do dia ou a mala da viagem.
+PWA sem servidor: instala no celular, funciona sem internet e guarda tudo **só no aparelho** (IndexedDB).
+
+- **Sem IA:** os looks e a mala são montados por regras no próprio aparelho (formalidade da ocasião, clima, rodízio, cores, regras de trabalho, blazer, gravata e terno).
+- **IA opcional:** cada pessoa pode cadastrar a própria chave da API da Anthropic em Configurações. A chamada vai direto do navegador para `api.anthropic.com`, com a chave do usuário, guardada só no aparelho e fora do backup. Com a chave ativa, vão à Anthropic a lista de peças, o perfil de Meu estilo, o pedido e, no cadastro, as fotos das peças novas.
+- **Previsão do tempo:** Open-Meteo (sem chave). Sai do aparelho só o nome da cidade e as coordenadas.
+- **Backup:** arquivo `.json` baixado no aparelho; a restauração aceita também os backups do app Guarda-roupas que rodava no Claude (inclusive em partes).
+
+## Estrutura
+
+| Arquivo | Papel |
+|---|---|
+| `index.html` | Tela, Ajuda, Configurações e CSP |
+| `js/dados.js` | Banco local (IndexedDB) e fotos como blobs |
+| `js/ia.js` | Chamada opcional à API da Anthropic |
+| `js/clima.js` | Previsão Open-Meteo |
+| `js/regras.js` | Montagem de looks e malas por regras |
+| `js/app.js` | O app |
+| `sw.js`, `js/registro-sw.js` | Service worker (cache versionado) |
+
+## Publicar uma versão nova
+
+1. Mude `VERSAO` em `sw.js` e `VERSAO_APP` em `js/registro-sw.js` (mesmo valor, por exemplo `2026.12.20-1`).
+2. Rode os testes: `node tests/e2e.js` (precisa do Playwright com Chromium; os dados são fictícios e a rede é simulada).
+3. Faça commit na `main`: o GitHub Pages publica sozinho. Quem estiver com o app aberto recebe o aviso "Há uma versão nova".
+
+## Segurança
+
+- Sem dependências externas: nem CDN, nem biblioteca. A fonte (Schibsted Grotesk, licença OFL) está em `fonts/`.
+- CSP: scripts só do próprio site; conexões só com `api.anthropic.com`, `api.open-meteo.com` e `geocoding-api.open-meteo.com`.
+- Respostas da IA e arquivos importados são tratados como dado: JSON validado, exibido como texto, e nada é gravado sem um toque do usuário.
+- Nada de chave, token, foto real ou backup real no repositório (veja `.gitignore`).

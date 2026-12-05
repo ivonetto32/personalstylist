@@ -1,0 +1,11 @@
+# Nada de dados reais no repositório: backups, fotos e resultados de teste ficam fora
+*backup*.json
+personal-stylist-*.json
+guarda-roupas-*.json
+*.jpg
+*.jpeg
+*.heic
+tests/saida/
+tests/tmp/
+node_modules/
+.DS_Store
