@@ -196,12 +196,16 @@ function tile(p){
   return b;
 }
 function renderPecas(){
-  if(state.selDel){const sel=state.pieces.filter(p=>state.selDel.has(p._id)).map(p=>p.code);$("#delInfo").textContent=sel.length?`${sel.length} selecionada${sel.length===1?"":"s"}: ${sel.join(", ")}. Toque numa peça para tirar ou incluir.`:"Toque nas peças que vão sair do guarda-roupa, ou digite os códigos abaixo."}
+  if(state.selDel){const selP=state.pieces.filter(p=>state.selDel.has(p._id)),sel=selP.map(p=>p.code);const dp=state.dupPar;
+    $("#delInfo").textContent=dp&&sel.length?`Peças repetidas: ${selP.map(p=>p.code+(dp.has(p._id)?" (igual à "+dp.get(p._id)+")":"")).join(", ")}. A marcada em vermelho sai e a outra fica. Confira as fotos; toque numa peça para tirar ou incluir. Depois toque em Excluir selecionadas.`
+      :sel.length?`${sel.length} selecionada${sel.length===1?"":"s"}: ${sel.join(", ")}. Toque numa peça para tirar ou incluir.`:"Toque nas peças que vão sair do guarda-roupa, ou digite os códigos abaixo."}
   if(state.selTrib){const n=state.pieces.filter(p=>p.tribunal).length;$("#selHintT").textContent=`Toque nas peças adequadas para o trabalho (${n} marcada${n===1?"":"s"}). Toque de novo para desmarcar. Cada toque já fica salvo; quando terminar, toque em Concluir.`}
   renderChips();
   const g=$("#pecasGrid");g.innerHTML="";
-  const list=state.pieces.filter(p=>noFiltro(p,state.cat)&&(!state.sub||tipoF(p,state.cat)===state.sub)&&(!state.uso||usosPeca(p).includes(state.uso)));
-  $("#pcCont").textContent=list.length+" peça"+(list.length===1?"":"s");
+  /* Conferência de repetidas: mostra só as peças de cada grupo, lado a lado, sem os filtros */
+  const list=state.dupOrdem?state.dupOrdem.map(id=>state.pieces.find(p=>p._id===id)).filter(Boolean)
+    :state.pieces.filter(p=>noFiltro(p,state.cat)&&(!state.sub||tipoF(p,state.cat)===state.sub)&&(!state.uso||usosPeca(p).includes(state.uso)));
+  $("#pcCont").textContent=list.length+" peça"+(list.length===1?"":"s")+(state.dupOrdem?" repetidas":"");
   $("#pcLimpar").classList.toggle("hidden",!(state.cat!=="todas"||state.sub||state.uso));
   if(!list.length&&state.pieces.length){g.innerHTML="";const e=document.createElement("div");e.className="empty";e.style.gridColumn="1/-1";e.textContent="Nenhuma peça neste filtro.";g.append(e);return}
   if(!list.length){g.innerHTML='<div class="empty" style="grid-column:1/-1"><strong>Nenhuma peça ainda.</strong>Toque no botão + e escolha as fotos das suas camisas, calças e sapatos.</div>';return}
@@ -253,7 +257,7 @@ async function savePeca(p,changes){
 }
 /* Troca um código por outro em tudo o que o cita (par de terno, looks salvos, mala, sugestões, pedido, fora do dia) */
 async function renomearCodigo(velho,novo){
-  const tr=a=>Array.isArray(a)?a.map(c=>c===velho?novo:c):a;let falhou=false;
+  const tr=a=>Array.isArray(a)?[...new Set(a.map(c=>c===velho?novo:c))]:a;let falhou=false;
   for(const x of state.pieces){if(x.terno===velho){try{await savePeca(x,{terno:novo})}catch{falhou=true}}}
   for(const l of state.looks.filter(l=>(l.pecas||[]).includes(velho))){
     try{
@@ -304,7 +308,7 @@ $("#selTrib").onclick=()=>{
 };
 $("#selTribOk").onclick=()=>modoTrib(false);
 /* Excluir várias peças de uma vez (doação): seleção por toque ou por códigos */
-function fecharDel(){state.selDel=null;$("#delBar").classList.add("hidden");const g=$("#delGo");g.dataset.armed="";g.textContent="Excluir selecionadas";renderPecas()}
+function fecharDel(){state.selDel=null;state.dupPar=null;state.dupOrdem=null;$("#delBar").classList.add("hidden");const g=$("#delGo");g.dataset.armed="";g.textContent="Excluir selecionadas";renderPecas()}
 /* Identificar depois: peças sem nome (cadastradas sem a IA, ou quando a IA falhou) são identificadas pelas fotos, em lotes.
    Uma peça que muda de categoria ganha o código da nova categoria, atualizado em tudo o que a cita. */
 $("#selIdent").onclick=async()=>{
@@ -375,6 +379,77 @@ $("#selDel").onclick=()=>{
   state.selDel=new Set();$("#delBar").classList.remove("hidden");renderPecas();$("#delCodes").focus();
 };
 $("#delCancel").onclick=()=>fecharDel();
+/* Excluir peças repetidas: acha a mesma foto cadastrada mais de uma vez (o mesmo arquivo, a mesma foto gravada de novo
+   ou girada) e já deixa marcada a cópia que sai, para conferir antes de excluir. Tudo no aparelho, sem a IA.
+   Compara miniaturas 32x32 em cores. É a mesma foto quando a diferença média é pequena e quase nenhum ponto muda muito:
+   a mesma foto gravada de novo fica perto de zero; outra foto de peça parecida, mesmo no mesmo fundo, muda vários pontos. */
+const DUP_LADO=32,DUP_MEDIA=3,DUP_PONTO=40,DUP_PONTOS=.01;
+async function miniFoto(blob){
+  const bmp=await createImageBitmap(blob);const r=bmp.width/bmp.height;
+  const c1=document.createElement("canvas");c1.width=c1.height=96;const x1=c1.getContext("2d");x1.imageSmoothingQuality="high";x1.drawImage(bmp,0,0,96,96);
+  const c2=document.createElement("canvas");c2.width=c2.height=DUP_LADO;const x2=c2.getContext("2d",{willReadFrequently:true});x2.imageSmoothingQuality="high";x2.drawImage(c1,0,0,DUP_LADO,DUP_LADO);
+  if(bmp.close)bmp.close();
+  const d=x2.getImageData(0,0,DUP_LADO,DUP_LADO).data,px=new Uint8Array(DUP_LADO*DUP_LADO*3);
+  for(let i=0,j=0;i<d.length;i+=4){px[j++]=d[i];px[j++]=d[i+1];px[j++]=d[i+2]}
+  return {px,r};
+}
+/* Miniatura girada 90° no sentido horário */
+function girarMini(m){const n=DUP_LADO,o=new Uint8Array(m.px.length);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const de=((n-1-x)*n+y)*3,pa=(y*n+x)*3;o[pa]=m.px[de];o[pa+1]=m.px[de+1];o[pa+2]=m.px[de+2]}
+  return {px:o,r:1/m.r}}
+function mesmaFoto(a,b){
+  let g=b;
+  for(let k=0;k<4;k++){
+    if(Math.abs(a.r-g.r)/a.r<0.03){let s=0,muito=0;
+      for(let i=0;i<a.px.length;i+=3){let m=0;for(let k=0;k<3;k++){const d=Math.abs(a.px[i+k]-g.px[i+k]);s+=d;if(d>m)m=d}if(m>DUP_PONTO)muito++}
+      if(s/a.px.length<=DUP_MEDIA&&muito<=DUP_PONTOS*a.px.length/3)return true}
+    g=girarMini(g);
+  }
+  return false;
+}
+/* Em cada grupo de repetidas, fica a peça com nome, mais usada (looks, mala, sugestões), do trabalho, disponível, mais antiga */
+function ordemFica(grupo){
+  const usos=codigosConhecidos(),uso=c=>usos.filter(x=>x===c).length;
+  const num=c=>parseInt(String(c).slice(1))||0;
+  return [...grupo].sort((a,b)=>(!!String(b.nome||"").trim()-!!String(a.nome||"").trim())||(uso(b.code)-uso(a.code))||(!!b.tribunal-!!a.tribunal)||(!!a.indisponivel-!!b.indisponivel)||String(a.criadoEm||"9").localeCompare(String(b.criadoEm||"9"))||(num(a.code)-num(b.code)));
+}
+async function acharRepetidas(aviso){
+  const ps=state.pieces,pai=new Map(ps.map(p=>[p._id,p._id]));
+  const raiz=id=>{while(pai.get(id)!==id)id=pai.get(id);return id};
+  const junta=(a,b)=>{const ra=raiz(a._id),rb=raiz(b._id);if(ra!==rb)pai.set(rb,ra)};
+  /* Mesma foto (o mesmo arquivo) em duas peças */
+  const porFoto=new Map();ps.forEach(p=>{if(!p.assetId)return;if(porFoto.has(p.assetId))junta(porFoto.get(p.assetId),p);else porFoto.set(p.assetId,p)});
+  /* Sem foto: mesma categoria, nome, cor e tecido */
+  const chave=p=>[p.cat,p.nome,p.cor,p.tecido].map(t=>semAcento(String(t||"")).trim()).join("|");
+  const semFoto=new Map();ps.forEach(p=>{if(p.assetId||!String(p.nome||"").trim())return;const k=chave(p);if(semFoto.has(k))junta(semFoto.get(k),p);else semFoto.set(k,p)});
+  /* Foto gravada de novo: compara as miniaturas dentro da mesma categoria */
+  const comFoto=[...porFoto.values()],minis=new Map();
+  for(let i=0;i<comFoto.length;i++){
+    aviso(`Comparando as fotos: ${i+1} de ${comFoto.length}…`);
+    try{const b=await Dados.fotos.blob(comFoto[i].assetId);if(b instanceof Blob)minis.set(comFoto[i]._id,await miniFoto(b))}catch{}
+  }
+  const cats=new Map();comFoto.forEach(p=>{if(!minis.has(p._id))return;if(!cats.has(p.cat))cats.set(p.cat,[]);cats.get(p.cat).push(p)});
+  cats.forEach(l=>{for(let i=0;i<l.length;i++)for(let j=i+1;j<l.length;j++)if(raiz(l[i]._id)!==raiz(l[j]._id)&&mesmaFoto(minis.get(l[i]._id),minis.get(l[j]._id)))junta(l[i],l[j])});
+  const grupos=new Map();ps.forEach(p=>{const r=raiz(p._id);if(!grupos.has(r))grupos.set(r,[]);grupos.get(r).push(p)});
+  return [...grupos.values()].filter(g=>g.length>1).map(ordemFica);
+}
+$("#selDup").onclick=async()=>{
+  selMenu.open=false;
+  if(!state.col)return addMsg("Não foi possível conectar ao armazenamento. Recarregue o app.");
+  if(state.identificando)return;
+  const st=$("#addStatus");st.classList.remove("hidden");
+  if(state.selTrib)modoTrib(false);if(state.selDel)fecharDel();
+  state.identificando=true;$("#addBtn").classList.add("busy");
+  try{
+    const grupos=await acharRepetidas(t=>{st.textContent=t});
+    if(!grupos.length){st.textContent="Nenhuma peça repetida encontrada.";return}
+    state.selDel=new Set();state.dupPar=new Map();state.dupOrdem=[];
+    grupos.forEach(([fica,...sai])=>{state.dupOrdem.push(fica._id);sai.forEach(p=>{state.selDel.add(p._id);state.dupPar.set(p._id,fica.code);state.dupOrdem.push(p._id)})});
+    st.classList.add("hidden");$("#delBar").classList.remove("hidden");renderPecas();
+    $("#delBar").scrollIntoView({block:"nearest"});
+  }catch{st.textContent="Não foi possível comparar as fotos. Tente de novo."}
+  finally{state.identificando=false;$("#addBtn").classList.remove("busy")}
+};
 
 $("#delAddCodes").onclick=()=>{
   if(!state.selDel)return;
@@ -394,9 +469,14 @@ $("#delGo").onclick=async()=>{
     const rs=await Promise.allSettled(lote.map(p=>state.col.doc(p._id).delete()));
     rs.forEach((r,k)=>{const p=lote[k];if(r.status==="fulfilled"){ok++;apagadas.push(p.code);if(p.assetId&&!state.pieces.some(x=>x!==p&&x.assetId===p.assetId))state.assets.delete(p.assetId).catch(()=>{})}else falhas.push(p.code)});
   }
-  if(apagadas.length)await limparReferencias(apagadas);
+  /* Repetida excluída: o que a citava (looks, mala, par de terno) passa a citar a peça que ficou */
+  const dp=state.dupPar||new Map(),trocadas=[],resto=[];
+  alvo.forEach(p=>{if(!apagadas.includes(p.code))return;const f=dp.get(p._id);
+    if(f&&!apagadas.includes(f)&&state.pieces.some(x=>x.code===f))trocadas.push([p.code,f]);else resto.push(p.code)});
+  for(const [velho,novo] of trocadas){try{await renomearCodigo(velho,novo)}catch{}}
+  if(resto.length)await limparReferencias(resto);
   g.disabled=false;fecharDel();
-  addMsg(`${ok} peça${ok===1?"":"s"} excluída${ok===1?"":"s"}.`+(falhas.length?" Não foi possível excluir: "+falhas.join(", ")+".":""));
+  addMsg(`${ok} peça${ok===1?"":"s"} excluída${ok===1?"":"s"}.`+(trocadas.length?" Os looks e a mala que usavam as repetidas passam a usar a peça que ficou.":"")+(falhas.length?" Não foi possível excluir: "+falhas.join(", ")+".":""));
 };
 $("#addBtn").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("#addBtn").click()}});
 /* Motivo curto de uma falha da IA, com o detalhe do serviço (sem a chave) para a pessoa poder informar */

@@ -433,6 +433,46 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(await p.evaluate(()=>({}).x===undefined),"__proto__ no backup não contamina objetos");
     await ctx.close();
 
+    /* ---------- 5b. Excluir peças repetidas ---------- */
+    log.push("Peças repetidas");
+    ctx=await nav.newContext({serviceWorkers:"block"});await prepararRotas(ctx,externos);p=await novaPagina(ctx);
+    await p.goto(URL_APP);await esperaPronto(p);
+    const sepa=await p.evaluate(async()=>{
+      /* Fotos desenhadas (não lisas), num fundo de madeira: A; a mesma A gravada de novo em JPEG e girada 90°; B, outra camisa escura parecida */
+      const camisa=(x,{dx=0,larg=150,manga=60,gola="#ddd"})=>{x.fillStyle="#a0724a";x.fillRect(0,0,300,400);x.fillStyle="#8a5f3a";for(let i=0;i<400;i+=23)x.fillRect(0,i,300,4);
+        x.fillStyle="#1d2433";x.fillRect(75+dx,90,larg,270);x.beginPath();x.moveTo(75+dx,90);x.lineTo(75+dx-manga,200);x.lineTo(75+dx-manga+25,210);x.lineTo(75+dx,140);x.fill();
+        x.beginPath();x.moveTo(75+dx+larg,90);x.lineTo(75+dx+larg+manga,200);x.lineTo(75+dx+larg+manga-25,210);x.lineTo(75+dx+larg,140);x.fill();
+        x.fillStyle=gola;x.fillRect(130+dx,85,larg-110,22)};
+      const foto=async(op,{girar=false,q=.9}={})=>{const c=document.createElement("canvas");c.width=300;c.height=400;camisa(c.getContext("2d"),op);let out=c;
+        if(girar){out=document.createElement("canvas");out.width=400;out.height=300;const y=out.getContext("2d");y.translate(400,0);y.rotate(Math.PI/2);y.drawImage(c,0,0)}
+        return await new Promise(r=>out.toBlob(r,"image/jpeg",q))};
+      const fA=await foto({}),fA2=await foto({},{girar:true,q:.6}),fB=await foto({dx:-15,larg:180,manga:45,gola:"#1d2433"}),fC=await foto({dx:10,larg:140,manga:55});
+      const up=async b=>(await Dados.fotos.upload(b)).id;const iA=await up(fA),iA2=await up(fA2),iB=await up(fB);
+      const peca=(id,code,nome,assetId,cat="C",extra={})=>state.col.doc(id).set({kind:"peca",code,cat,assetId,nome,cor:"marinho",tecido:"algodão",estampa:"lisa",detalhe:"",formalidade:3,estacao:"todas",indisponivel:false,criadoEm:"2026-01-0"+code.slice(-1)+"T10:00:00Z",...extra});
+      await peca("peca_"+iA,"C01","Camisa marinho",iA);await peca("peca_"+iA2,"C02","",iA2);await peca("peca_"+iB,"C03","Camisa escura",iB);
+      await peca("peca_sem1","P01","Calça teste",null,"P");await peca("peca_sem2","P02","Calça teste",null,"P");
+      await state.col.doc("look_C02-P02").set({kind:"look",pecas:["C02","P02"],porque:"",ocasiao:"",favorito:false,usadoEm:null,usos:[],criadoEm:"2026-01-05T10:00:00Z"});
+      const mA=await miniFoto(fA),mA3=await miniFoto(await foto({},{q:.5}));
+      return {igual:mesmaFoto(mA,await miniFoto(fA2))&&mesmaFoto(mA,mA3),difB:!mesmaFoto(mA,await miniFoto(fB)),difC:!mesmaFoto(mA,await miniFoto(fC))};
+    });
+    confere(sepa.igual&&sepa.difB&&sepa.difC,"repetidas: a mesma foto (regravada ou girada) é igual; camisas parecidas no mesmo fundo, não",JSON.stringify(sepa));
+    await p.waitForFunction(()=>state.pieces.length===5&&state.looks.length===1);
+    await p.click('nav button[data-tab="pecas"]');await p.click("#selMenu summary");await p.click("#selDup");
+    await p.waitForSelector("#delBar:not(.hidden)",{timeout:15000});
+    const sel=await p.evaluate(()=>state.pieces.filter(x=>state.selDel.has(x._id)).map(x=>x.code).sort().join());
+    confere(sel==="C02,P01","repetidas: sai a cópia sem nome (foto regravada e girada) e, sem foto, a que não está em look",sel);
+    confere(await p.locator("#pecasGrid .tile").count()===4,"repetidas: mostra só as peças repetidas (a camisa parecida não aparece)");
+    confere(/C02 \(igual à C01\)/.test(await p.textContent("#delInfo")),"repetidas: diz qual fica",await p.textContent("#delInfo"));
+    await p.click("#delGo");await p.click("#delGo");
+    await p.waitForFunction(()=>state.pieces.length===3,null,{timeout:10000});
+    await p.waitForFunction(()=>state.looks.length===1&&state.looks[0]._id==="look_C01-P02",null,{timeout:5000}).catch(()=>{});
+    confere(await p.evaluate(()=>state.looks.map(l=>l._id).join())==="look_C01-P02","repetidas: o look passa a usar a peça que ficou",await p.evaluate(()=>state.looks.map(l=>l._id).join()));
+    confere(/passam a usar a peça que ficou/.test(await p.textContent("#addStatus")),"repetidas: aviso da troca nos looks");
+    await p.click("#selMenu summary");await p.click("#selDup");
+    await p.waitForFunction(()=>/Nenhuma peça repetida/.test(document.querySelector("#addStatus").textContent),null,{timeout:10000});
+    confere(true,"repetidas: depois de excluir, nenhuma repetida");
+    await ctx.close();
+
     /* ---------- 6. Offline e service worker ---------- */
     log.push("Offline e service worker");
     ctx=await nav.newContext();await prepararRotas(ctx,externos);p=await novaPagina(ctx);
