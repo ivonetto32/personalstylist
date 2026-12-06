@@ -128,6 +128,9 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     /* ---------- 3. Montar look por regras ---------- */
     log.push("Montar look sem chave (regras)");
     const TRAB=new Set(["C1","C2","C3","P1","P2","P3","K1","K2","K3","S1","S2","A1","A2","A3","A4","A5"]);
+    await p.click('nav button[data-tab="perfil"]');await p.click("#salvarPerfil");await p.waitForTimeout(200);
+    await p.click('nav button[data-tab="look"]');await p.waitForTimeout(200);
+    confere(await p.evaluate(()=>{const o=document.querySelector("#ocasiao");return o.offsetHeight>=44&&o.offsetHeight>=o.scrollHeight}),"caixa Para onde? inteira depois de salvar o estilo com outra aba aberta",await p.evaluate(()=>document.querySelector("#ocasiao").offsetHeight+"px"));
     let r=await montar(p,{pedido:"trabalho"});
     confere(!!r&&temCat(r.principal,"C")&&temCat(r.principal,"P")&&temCat(r.principal,"S"),"trabalho: look completo",JSON.stringify(r&&r.principal));
     confere(cods(r.principal).every(c=>TRAB.has(c))&&cods(r.alternativa).every(c=>TRAB.has(c)),"trabalho: só peças marcadas (e cintos/relógio)",cods(r.principal)+" / "+cods(r.alternativa));

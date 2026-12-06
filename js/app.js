@@ -1019,7 +1019,15 @@ function ondeDoLook(ocasiao){
   return pc?{local:pc,origem:"cidade de Meu estilo"}:{local:"",origem:"preencha a cidade em Meu estilo para usar a previsão"};
 }
 /* A caixa do pedido começa com duas linhas e cresce conforme o texto */
-function crescerPedido(){const o=$("#ocasiao");if(!o)return;o.style.height="auto";o.style.height=(o.scrollHeight+3)+"px"}
+/* A caixa do pedido cresce com o texto. Escondida (outra aba aberta, pedido recolhido), ela não tem altura:
+   aí a medida fica para quando ela aparecer de novo (ResizeObserver), senão a caixa ficaria cortada. */
+function crescerPedido(){const o=$("#ocasiao");if(!o)return;
+  if(!o.getClientRects().length||!o.clientWidth){state.alturaPendente=true;return}
+  state.alturaPendente=false;o.style.height="auto";o.style.height=Math.max(48,o.scrollHeight+3)+"px"}
+(()=>{const o=$("#ocasiao");if(!o)return;let larg=0;
+  if("ResizeObserver" in window)new ResizeObserver(en=>{const w=Math.round(en[0].contentRect.width);if(w&&(w!==larg||state.alturaPendente)){larg=w;requestAnimationFrame(crescerPedido)}}).observe(o);
+  o.addEventListener("input",crescerPedido);window.addEventListener("resize",()=>requestAnimationFrame(crescerPedido));
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>crescerPedido())})();
 function mostrarOnde(){crescerPedido();const o=ondeDoLook($("#ocasiao").value),el=$("#onde");el.textContent="";const sm=document.createElement("small");sm.textContent=o.origem;el.append(o.local||"sem cidade",sm)}
 $("#ocasiao").addEventListener("input",mostrarOnde);
 /* Pré-consulta: enquanto ele escreve o pedido, a previsão e a agenda já vão sendo buscadas (cache de 10 minutos) */

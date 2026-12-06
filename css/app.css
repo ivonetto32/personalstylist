@@ -260,7 +260,7 @@ dialog::backdrop{background:var(--sombra)}
 .clima{margin-top:8px}
 .clima>summary{color:var(--muted);font-size:14px;min-height:44px;display:flex;align-items:center}
 #montarBtn{flex:1}
-#ocasiao{min-height:0;resize:none;overflow:hidden}
+#ocasiao{min-height:48px;resize:none;overflow:hidden}
 .ctx-c{background:var(--surface);border-radius:8px;margin:10px 0;font-size:14px}
 .ctx-c>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;list-style:none}
 .ctx-c>summary::-webkit-details-marker{display:none}
