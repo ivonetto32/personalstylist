@@ -61,10 +61,11 @@ const IA=(()=>{
     let j=null,t="";const fontes=[];
     /* Com pesquisa, a API pode pausar o turno (pause_turn): devolve-se a resposta como está e ela continua (até 4 vezes) */
     for(let volta=0;volta<5;volta++){
-      let r;
-      try{r=await fetch(URL_API,{method:"POST",headers:h,body:JSON.stringify(corpo),signal:opts.signal,credentials:"omit",referrerPolicy:"no-referrer"})}
-      catch(e){if(e&&e.name==="AbortError")throw {code:"cancelled"};throw {code:"rede",msg:"Não foi possível falar com a Anthropic (sem conexão?)."}}
-      j=null;try{j=await r.json()}catch{}
+      let r;const lim=comLimite({...opts,limiteMs:opts.limiteMs||(opts.pesquisa?240000:180000)});j=null;
+      try{r=await fetch(URL_API,{method:"POST",headers:h,body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+        try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
+      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:"Não foi possível falar com a Anthropic (sem conexão?)."}}
+      lim.fim();
       if(!r.ok){const e=erroHttp(r.status,j);if(opts.pesquisa&&r.status===400&&e.code!=="sem_credito")e.code="pesquisa_indisponivel";throw e}
       if(!j||!Array.isArray(j.content))throw {code:"invalid_json",text:"",message:"resposta vazia"};
       if(j.stop_reason==="refusal")throw {code:"refusal",msg:"A Anthropic recusou este pedido."};
@@ -86,6 +87,11 @@ const IA=(()=>{
     return {code:"http_"+st,msg:"O Gemini respondeu com erro ("+st+")."};
   }
   const esperar=ms=>new Promise(r=>setTimeout(r,ms));
+  /* Limite de tempo de cada chamada (padrão 2 minutos): a tela nunca fica presa esperando para sempre */
+  function comLimite(opts){const ctl=new AbortController();let estourou=false;
+    const t=setTimeout(()=>{estourou=true;ctl.abort()},opts.limiteMs||120000);
+    if(opts.signal){if(opts.signal.aborted)ctl.abort();else opts.signal.addEventListener("abort",()=>ctl.abort(),{once:true})}
+    return {signal:ctl.signal,fim:()=>clearTimeout(t),erro:e=>estourou?{code:"timeout",msg:"A IA demorou demais para responder."}:(e&&e.name==="AbortError"?{code:"cancelled"}:null)}}
   async function textoGemini(prompt,opts={}){
     if(opts.pesquisa)throw {code:"pesquisa_indisponivel",msg:"A faixa gratuita do Gemini não pesquisa na web."};
     const parts=[];
@@ -94,12 +100,14 @@ const IA=(()=>{
       parts.push({inline_data:{mime_type:tipo,data:await blobBase64(img)}})}
     parts.push({text:String(prompt)});
     const corpo={contents:[{role:"user",parts}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:16000}};
-    if(opts.modelTier==="quick")corpo.generationConfig.thinkingConfig={thinkingLevel:"low"};
+    if(opts.modelTier==="quick"||opts.pensar==="low")corpo.generationConfig.thinkingConfig={thinkingLevel:"low"};
     for(let tent=0;tent<2;tent++){
       let r;
-      try{r=await fetch(GEMINI.url(GEMINI.modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":chave},body:JSON.stringify(corpo),signal:opts.signal,credentials:"omit",referrerPolicy:"no-referrer"})}
-      catch(e){if(e&&e.name==="AbortError")throw {code:"cancelled"};throw {code:"rede",msg:"Não foi possível falar com o Gemini (sem conexão?)."}}
-      let j=null;try{j=await r.json()}catch{}
+      const lim=comLimite(opts);let j=null;
+      try{r=await fetch(GEMINI.url(GEMINI.modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":chave},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+        try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
+      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:"Não foi possível falar com o Gemini (sem conexão?)."}}
+      lim.fim();
       if(!r.ok){
         /* Limite por minuto: o Google diz quanto esperar; até 40 segundos, espera e tenta mais uma vez */
         const ri=(((j&&j.error&&j.error.details)||[]).find(d=>d&&typeof d.retryDelay==="string")||{}).retryDelay;
@@ -136,6 +144,7 @@ const IA=(()=>{
     return true;
   }
   /* Mesma interface do "sample" do artifact, para mexer pouco no resto do app */
-  const sample={json,limits:async()=>({images:{maxCount:5}})};
+  /* Fotos por chamada no cadastro: menos no Gemini gratuito, para responder rápido e caber no limite por minuto */
+  const sample={json,limits:async()=>({images:{maxCount:prov==="gemini"?3:5}})};
   return {carregar,ativa,provedor,usar,salvar,apagar,testar,formatoOk,sample,texto,json,MODELOS,GEMINI};
 })();

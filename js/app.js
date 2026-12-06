@@ -305,6 +305,40 @@ $("#selTrib").onclick=()=>{
 $("#selTribOk").onclick=()=>modoTrib(false);
 /* Excluir várias peças de uma vez (doação): seleção por toque ou por códigos */
 function fecharDel(){state.selDel=null;$("#delBar").classList.add("hidden");const g=$("#delGo");g.dataset.armed="";g.textContent="Excluir selecionadas";renderPecas()}
+/* Identificar depois: peças sem nome (cadastradas sem a IA, ou quando a IA falhou) são identificadas pelas fotos, em lotes.
+   Uma peça que muda de categoria ganha o código da nova categoria, atualizado em tudo o que a cita. */
+$("#selIdent").onclick=async()=>{
+  selMenu.open=false;const st=$("#addStatus");st.classList.remove("hidden");
+  state.sample=IA.ativa()?IA.sample:null;
+  if(!state.sample){st.textContent="Para identificar pelas fotos, cadastre a chave da IA em Configurações (engrenagem).";return}
+  const lista=state.pieces.filter(p=>!String(p.nome||"").trim()&&p.assetId);
+  if(!lista.length){st.textContent="Nenhuma peça sem dados. Para corrigir uma peça, toque nela.";return}
+  if(state.identificando)return;state.identificando=true;$("#addBtn").classList.add("busy");
+  let max=3;try{const l=await state.sample.limits();max=Math.max(1,Math.min(6,l.images.maxCount))}catch{}
+  let feitas=0,motivo="";
+  try{
+    for(let i=0;i<lista.length;i+=max){
+      const lote=lista.slice(i,i+max),blobs=[],ps=[];
+      for(const p of lote){try{const b=await Dados.fotos.blob(p.assetId);if(b instanceof Blob){blobs.push(b);ps.push(p)}}catch{}}
+      if(!blobs.length)continue;
+      let info;
+      try{info=await comRelogio(st,`Identificando peças ${i+1} a ${i+lote.length} de ${lista.length}`,()=>identificarFotos(blobs))}
+      catch(e){motivo=e&&e.code==="timeout"?"a IA demorou demais":e&&e.code==="rate_limited"?(e.msg||"limite de uso da IA atingido"):e&&e.code==="not_granted"?"a chave foi recusada":"a IA não respondeu";
+        if(e&&["not_granted","rate_limited","offline","rede"].includes(e.code))break;continue}
+      if(!Array.isArray(info))continue;
+      for(let j=0;j<ps.length;j++){const p=ps[j],d=info[j]||{};if(!d||typeof d!=="object")continue;
+        const tx=(x,n)=>String(x??"").slice(0,n||100);
+        const ch={nome:tx(d.nome,120),cor:tx(d.cor),tecido:tx(d.tecido),estampa:tx(d.estampa),detalhe:tx(d.detalhe,200),
+          formalidade:Math.min(5,Math.max(1,Math.round(Number(d.formalidade))||3)),estacao:["todas","verão","meia-estação","inverno"].includes(d.estacao)?d.estacao:"todas"};
+        if(!ch.nome)continue;
+        const velho=p.code;
+        if(Object.hasOwn(CAT1,d.categoria)&&d.categoria!==p.cat){ch.cat=d.categoria;ch.code=nextCode(d.categoria,[]);await registrarCodigos([velho,ch.code])}
+        try{await savePeca(p,ch);feitas++;if(ch.code)await renomearCodigo(velho,ch.code)}catch{}
+      }
+    }
+    st.textContent=`${feitas} de ${lista.length} peça(s) identificada(s).`+(motivo?` Algumas ficaram sem dados porque ${motivo}; tente de novo mais tarde.`:" Toque numa peça para conferir.");
+  }finally{state.identificando=false;$("#addBtn").classList.remove("busy")}
+};
 $("#selDel").onclick=()=>{
   selMenu.open=false;
   if(!state.col)return addMsg("Não foi possível conectar ao armazenamento. Recarregue o app.");
@@ -337,6 +371,19 @@ $("#delGo").onclick=async()=>{
   addMsg(`${ok} peça${ok===1?"":"s"} excluída${ok===1?"":"s"}.`+(falhas.length?" Não foi possível excluir: "+falhas.join(", ")+".":""));
 };
 $("#addBtn").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("#addBtn").click()}});
+/* Identificação das peças pelas fotos (cadastro e "Identificar com a IA"): devolve um array, na ordem das fotos */
+async function identificarFotos(blobs,lacPrompt=""){
+  const n=blobs.length;
+  return await state.sample.json(genero(`Você está catalogando peças de um guarda-roupa masculino. Há ${n} foto(s), cada uma com UMA peça, na ordem enviada.
+Responda só com um array JSON de ${n} objeto(s), na mesma ordem das fotos, assim:
+[{"categoria":"C","nome":"Camisa social azul-clara","cor":"azul-claro","tecido":"algodão","estampa":"lisa","detalhe":"colarinho italiano, botões de madrepérola","formalidade":4,"estacao":"todas"}]
+${fem()?`categoria: C (blusa, camisa, camiseta, regata, top, cropped, body), P (calça, legging), B (short, bermuda), J (saia), V (vestido, macacão, macaquinho), K (blazer, casaco, jaqueta, cardigã, malha, colete, kimono), S (sapato, scarpin, sandália, rasteira, mule, sapatilha, tênis, bota), L (bolsa, clutch, carteira de mão, mochila), A (brinco, colar, pulseira, anel, cinto, lenço, echarpe, óculos, relógio, acessório de cabelo, chapéu, outro acessório), O (outro). No nome, comece pelo tipo da peça (ex.: "Blusa…", "Vestido midi…", "Saia lápis…", "Scarpin…", "Bolsa transversal…", "Brinco de argola…", "Colar…"). Em acessórios, diga no detalhe o metal ou material e o tamanho (delicado, médio, maxi).`:`categoria: C (camisa, camiseta, polo, regata), P (calça), B (bermuda), K (blazer, paletó, casaco, jaqueta, malha, suéter), S (sapato, tênis, bota), A (cinto, gravata, óculos, relógio, outro acessório), O (outro). No nome, comece pelo tipo da peça (ex.: "Camiseta…", "Regata…", "Blazer…", "Suéter…", "Jaqueta…", "Tênis…", "Sapato…", "Relógio…").`}
+formalidade: 1 (bem casual) a 5 (traje formal). estacao: verão, meia-estação, inverno ou todas.
+detalhe: o que distingue esta peça das parecidas no armário. Tudo em português do Brasil.${lacPrompt}`),{images:blobs,modelTier:"default",pensar:"low"});
+}
+/* Mostra os segundos passando enquanto a IA trabalha (a tela nunca parece travada) */
+async function comRelogio(el,txt,fn){const t0=Date.now();const upd=()=>{const s=Math.round((Date.now()-t0)/1000);el.textContent=txt+"… "+(s<5?"":s+" s")};upd();const iv=setInterval(upd,1000);
+  try{return await fn()}finally{clearInterval(iv)}}
 $("#fileIn").onchange=async e=>{
   const files=[...e.target.files];e.target.value="";if(!files.length)return;
   const st=$("#addStatus");st.classList.remove("hidden");$("#addBtn").classList.add("busy");
@@ -357,21 +404,13 @@ LACUNAS DO GUARDA-ROUPA (peças que o assessor disse que faltam; são só refer�
 ${lacs.map((l,k)=>(k+1)+". "+l.item+(l.cor?" (cor: "+l.cor+")":"")+(l.tecido?" (tecido: "+l.tecido+")":"")).join("\n")}
 Em cada objeto, inclua também "lacuna": o número da lacuna que esta peça preenche (mesmo tipo de peça, com cor e tecido compatíveis com o sugerido), ou 0 se não preencher nenhuma. Na dúvida, 0.`:"";
     for(let i=0;i<items.length;i+=Math.max(max,1)){
-      const chunk=items.slice(i,i+Math.max(max,1));let info=[];
+      const chunk=items.slice(i,i+Math.max(max,1));let info=null;/* null = não identificadas (falha da IA ou sem chave) */
       if(state.sample&&max){
-        st.textContent=`Identificando peças ${i+1} a ${i+chunk.length} de ${items.length}… pode levar um minuto.`;
         try{
-          info=await state.sample.json(genero(
-`Você está catalogando peças de um guarda-roupa masculino. Há ${chunk.length} foto(s), cada uma com UMA peça, na ordem enviada.
-Responda só com um array JSON de ${chunk.length} objeto(s), na mesma ordem das fotos, assim:
-[{"categoria":"C","nome":"Camisa social azul-clara","cor":"azul-claro","tecido":"algodão","estampa":"lisa","detalhe":"colarinho italiano, botões de madrepérola","formalidade":4,"estacao":"todas"}]
-${fem()?`categoria: C (blusa, camisa, camiseta, regata, top, cropped, body), P (calça, legging), B (short, bermuda), J (saia), V (vestido, macacão, macaquinho), K (blazer, casaco, jaqueta, cardigã, malha, colete, kimono), S (sapato, scarpin, sandália, rasteira, mule, sapatilha, tênis, bota), L (bolsa, clutch, carteira de mão, mochila), A (brinco, colar, pulseira, anel, cinto, lenço, echarpe, óculos, relógio, acessório de cabelo, chapéu, outro acessório), O (outro). No nome, comece pelo tipo da peça (ex.: "Blusa…", "Vestido midi…", "Saia lápis…", "Scarpin…", "Bolsa transversal…", "Brinco de argola…", "Colar…"). Em acessórios, diga no detalhe o metal ou material e o tamanho (delicado, médio, maxi).`:`categoria: C (camisa, camiseta, polo, regata), P (calça), B (bermuda), K (blazer, paletó, casaco, jaqueta, malha, suéter), S (sapato, tênis, bota), A (cinto, gravata, óculos, relógio, outro acessório), O (outro). No nome, comece pelo tipo da peça (ex.: "Camiseta…", "Regata…", "Blazer…", "Suéter…", "Jaqueta…", "Tênis…", "Sapato…", "Relógio…").`}
-formalidade: 1 (bem casual) a 5 (traje formal). estacao: verão, meia-estação, inverno ou todas.
-detalhe: o que distingue esta peça das parecidas no armário. Tudo em português do Brasil.${lacPrompt}`),
-            {images:chunk.map(x=>x.blob),modelTier:"default"});
+          info=await comRelogio(st,`Identificando peças ${i+1} a ${i+chunk.length} de ${items.length}`,()=>identificarFotos(chunk.map(x=>x.blob),lacPrompt));
         }catch(err){
           if(err.code==="not_granted"){motivo="a chave da API foi recusada"}
-          else motivo=err.code==="rate_limited"?"muitas consultas seguidas":err.code==="offline"||err.code==="rede"?"sem conexão":"o assessor não respondeu";
+          else motivo=err.code==="rate_limited"?"limite de uso da IA atingido":err.code==="timeout"?"a IA demorou demais":err.code==="offline"||err.code==="rede"?"sem conexão":"a IA não respondeu";
         }
         if(!Array.isArray(info))semId+=chunk.length;
       }
@@ -386,7 +425,7 @@ detalhe: o que distingue esta peça das parecidas no armário. Tudo em portuguê
       }
       await registrarCodigos(taken);
     }
-    st.textContent=`${items.length} peça(s) adicionada(s). Toque numa peça para conferir os dados.`+(falhouEnvio.length?` Não foi possível enviar ${falhouEnvio.length===1?"a foto "+falhouEnvio[0]:"as fotos "+falhouEnvio.join(", ")}: escolha de novo.`:"")+(semId?` Não consegui identificar ${semId} (${motivo||"o assessor não está disponível"}): estão em Outros, para você preencher a categoria e o nome na ficha.`:"")+(!state.sample&&items.length?" Sem a chave da API, as peças entram em Outros: toque em cada uma para escolher a categoria (ela ganha o código certo) e preencher nome, cor e formalidade.":"");
+    st.textContent=`${items.length} peça(s) adicionada(s). Toque numa peça para conferir os dados.`+(falhouEnvio.length?` Não foi possível enviar ${falhouEnvio.length===1?"a foto "+falhouEnvio[0]:"as fotos "+falhouEnvio.join(", ")}: escolha de novo.`:"")+(semId?` Não consegui identificar ${semId} (${motivo||"a IA não está disponível"}): estão em Outros. Para tentar de novo, toque em ⋮ (Mais opções) e em Identificar com a IA as peças sem dados; ou preencha na ficha.`:"")+(!state.sample&&items.length?" Sem a chave da API, as peças entram em Outros: toque em cada uma para escolher a categoria (ela ganha o código certo) e preencher nome, cor e formalidade.":"");
     if(achadas.size)st.append(blocoLacunasPreenchidas([...achadas.values()]));
   }catch(err){st.textContent="Algo falhou no envio. As peças já salvas continuam aqui; tente de novo com as que faltaram."}
   finally{$("#addBtn").classList.remove("busy")}

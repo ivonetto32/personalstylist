@@ -41,6 +41,7 @@ async function prepararRotas(ctx,externos){
       const corpo=JSON.parse(rt.request().postData()||"{}");enviadosGem.push({url:u.href,corpo});
       const prox=filaGem.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
       if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
+      if(prox.atraso){await new Promise(r=>setTimeout(r,prox.atraso));try{return await rt.fulfill({json:{candidates:[{content:{parts:[{text:JSON.stringify(prox.resp)}]},finishReason:"STOP"}]}})}catch{return}}
       return rt.fulfill({json:{candidates:[{content:{role:"model",parts:[{text:"pensando",thought:true},{text:JSON.stringify(prox)}]},finishReason:"STOP"}],usageMetadata:{}}})}
     if(u.hostname==="api.anthropic.com"){const h=rt.request().headers();
       if(h["x-api-key"]!==CHAVE_TESTE)return rt.fulfill({status:401,json:{type:"error",error:{type:"authentication_error",message:"invalid x-api-key"}}});
@@ -345,6 +346,20 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>/salva neste aparelho/.test(document.querySelector("#cfg-key-status").textContent));
     confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini"),"Gemini: chave válida salva");
     await p.click("#cfgClose");await limparHistorico(p);
+    /* Cadastro com o Gemini: IA que não responde não trava a tela (limite de tempo), e depois "Identificar com a IA" completa */
+    await p.evaluate(()=>{const o=IA.sample.json;window.__jsonOrig=o;IA.sample.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
+    filaGem=[{atraso:4000,resp:[]}];
+    await p.click('nav button[data-tab="pecas"]');const nAntes=await p.evaluate(()=>state.pieces.length);
+    await p.setInputFiles("#fileIn",[{name:"g1.png",mimeType:"image/png",buffer:png([10,120,60])}]);
+    await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nAntes,{timeout:15000});
+    confere(/demorou demais/.test(await p.textContent("#addStatus"))&&/Identificar com a IA/.test(await p.textContent("#addStatus")),"Gemini: IA sem resposta não trava o cadastro (peça salva em Outros, com aviso)",await p.textContent("#addStatus"));
+    await p.evaluate(()=>{IA.sample.json=window.__jsonOrig});
+    const gC=enviadosGem.length;
+    filaGem=[[{categoria:"J",nome:"Saia jeans",cor:"azul",tecido:"jeans",estampa:"lisa",detalhe:"botões frontais",formalidade:2,estacao:"todas"}]];
+    await p.click("#selMenu summary");await p.click("#selIdent");
+    await p.waitForFunction(()=>/identificada/.test(document.querySelector("#addStatus").textContent),null,{timeout:15000});
+    confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Saia jeans"&&x.cat==="J"&&/^J\d+/.test(x.code))),"Identificar com a IA: a peça sem dados vira saia, com código J");
+    confere(enviadosGem[gC]&&enviadosGem[gC].corpo.generationConfig.thinkingConfig&&enviadosGem[gC].corpo.generationConfig.thinkingConfig.thinkingLevel==="low","Gemini: identificação com raciocínio leve (mais rápida)");
     const lookF={principal:{pecas:["V1","S2","L1","A1","A3"],porque:"Destaque no brinco."},alternativa:{pecas:["C1","J1","S2","L1","A1","A5"],porque:"Blusa para dentro."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]};
     filaGem=[{status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"quota",details:[{"@type":"type.googleapis.com/google.rpc.RetryInfo",retryDelay:"1s"}]}}},lookF];
     let g0=enviadosGem.length;r=await montar(p,{pedido:"trabalho"});
@@ -357,7 +372,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     r=await montar(p,{pedido:"passeio"});
     confere(/Limite gratuito do Gemini/.test(await p.textContent("#lookStatus"))&&await p.evaluate(()=>[...document.querySelectorAll("#lookStatus button")].some(b=>/regras/.test(b.textContent))),"Gemini: limite do dia avisa e oferece regras");
     await p.evaluate(()=>{GEMINI_PAUSA=0});
-    const nLotes=Math.ceil((PECAS_F.length+2)/8);
+    const nLotes=Math.ceil((await p.evaluate(()=>state.pieces.filter(x=>!x.indisponivel).length))/8);
     filaGem=[{tendencias:"Alfaiataria fluida.",datadas:"skinny"},...Array(nLotes).fill(0).map(()=>({pecas:[{code:"P2",motivo:"modelagem datada"}]}))];
     g0=enviadosGem.length;
     await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");

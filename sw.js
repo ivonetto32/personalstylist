@@ -2,7 +2,7 @@
    (e a VERSAO_APP de js/registro-sw.js). Rede primeiro para os arquivos do app (pega a versão nova sempre que há internet),
    cache como reserva (abre sem internet). Chamadas à Anthropic e à Open-Meteo nunca passam pelo cache. */
 "use strict";
-const VERSAO="2026.12.06-3";
+const VERSAO="2026.12.06-4";
 const CACHE="personal-stylist-"+VERSAO;
 const ARQUIVOS=["./","index.html","css/app.css","js/tema.js","js/dados.js","js/ia.js","js/clima.js","js/regras.js","js/app.js","js/registro-sw.js",
   "manifest.webmanifest","fonts/schibsted-grotesk-latin.woff2","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","icons/apple-touch-icon.png"];
