@@ -1,5 +1,5 @@
-/* IA opcional: chamada direta do navegador à API da Anthropic, com a chave do próprio usuário,
-   guardada só neste aparelho. Sem servidor intermediário. A resposta é tratada como dado:
+/* IA opcional: chamada direta do navegador à API da Anthropic (Claude, pago por uso) ou do Google (Gemini, faixa gratuita),
+   com a chave do próprio usuário, guardada só neste aparelho. Sem servidor intermediário. A resposta é tratada como dado:
    o app lê o JSON, confere e só grava com um toque do usuário. */
 "use strict";
 const IA=(()=>{
@@ -8,13 +8,20 @@ const IA=(()=>{
   /* default: pedidos de trabalho, viagem, eventos e ajustes; quick: pedidos simples do dia a dia e o teste da chave */
   const MODELOS={default:"claude-opus-5-5",quick:"claude-haiku-5-5"};
   const ESFORCO={default:"medium",quick:"low"};
-  const CHAVE_CFG="anthropic_key";
-  let chave="";
-  async function carregar(){try{const k=await Dados.config.get(CHAVE_CFG);chave=typeof k==="string"?k:""}catch{chave=""}return !!chave}
+  /* Gemini: modelo da faixa gratuita (a lista do Google muda: troque aqui se ele sair da faixa gratuita) */
+  const GEMINI={modelo:"gemini-3.8-flash",url:m=>"https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent",modelos:"https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"};
+  const PROVS={anthropic:{cfg:"anthropic_key",re:/^sk-ant-[A-Za-z0-9_\-]{20,300}$/},gemini:{cfg:"gemini_key",re:/^AIza[0-9A-Za-z_\-]{30,45}$/}};
+  let prov="anthropic",chave="";
+  async function carregar(){
+    try{const p=await Dados.config.get("ia_provedor");prov=PROVS[p]?p:"anthropic"}catch{prov="anthropic"}
+    try{const k=await Dados.config.get(PROVS[prov].cfg);chave=typeof k==="string"?k:""}catch{chave=""}return !!chave}
   const ativa=()=>!!chave;
-  const formatoOk=k=>/^sk-ant-[A-Za-z0-9_\-]{20,300}$/.test(String(k||"").trim());
-  async function salvar(k){k=String(k||"").trim();if(!formatoOk(k))throw {code:"formato"};await Dados.config.set(CHAVE_CFG,k);chave=k}
-  async function apagar(){await Dados.config.delete(CHAVE_CFG);chave=""}
+  const provedor=()=>prov;
+  const formatoOk=(k,p=prov)=>PROVS[p].re.test(String(k||"").trim());
+  /* Trocar de fornecedor: a chave de cada um fica guardada à parte */
+  async function usar(p){if(!PROVS[p])return;prov=p;await Dados.config.set("ia_provedor",p);await carregar()}
+  async function salvar(k,p=prov){k=String(k||"").trim();if(!formatoOk(k,p))throw {code:"formato"};await Dados.config.set(PROVS[p].cfg,k);if(p===prov)chave=k}
+  async function apagar(p=prov){await Dados.config.delete(PROVS[p].cfg);if(p===prov)chave=""}
   const cab=k=>({"content-type":"application/json","x-api-key":k||chave,"anthropic-version":VERSAO_API,"anthropic-dangerous-direct-browser-access":"true"});
 
   /* Erros com os mesmos códigos que o app já tratava (not_granted, rate_limited, invalid_json, cancelled) */
@@ -38,6 +45,7 @@ const IA=(()=>{
   async function texto(prompt,opts={}){
     if(!chave)throw {code:"sem_chave",msg:"Sem chave da API."};
     if(typeof navigator!=="undefined"&&navigator.onLine===false)throw {code:"offline",msg:"Sem conexão com a internet."};
+    if(prov==="gemini")return textoGemini(prompt,opts);
     const tier=opts.modelTier==="quick"?"quick":"default";
     const conteudo=[];
     for(const img0 of (opts.images||[])){const img=await reduzir(img0);const tipo=/^image\/(jpeg|png|webp|gif)$/.test(img.type)?img.type:"image/jpeg";
@@ -66,6 +74,43 @@ const IA=(()=>{
     }
     return {texto:t,fontes:[...new Map(fontes.map(f=>[f.url,f])).values()].slice(0,8),cortada:j.stop_reason==="max_tokens",modelo:String(j.model||MODELOS[tier]),uso:j.usage||null};
   }
+  /* Gemini (Google): mesma entrada e saída da função texto. A faixa gratuita não pesquisa na web. */
+  function erroGemini(st,corpo){
+    const e=corpo&&corpo.error||{},m=String(e.message||""),stt=String(e.status||"");
+    if(st===403||/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(m+stt))return {code:"not_granted",msg:"A chave do Gemini foi recusada. Confira em Configurações."};
+    if(st===429||stt==="RESOURCE_EXHAUSTED")return {code:"rate_limited",msg:"Limite gratuito do Gemini atingido. Espere um minuto (ou, se for o limite do dia, até amanhã)."};
+    if(st>=500)return {code:"overloaded",msg:"O Gemini está sobrecarregado agora."};
+    return {code:"http_"+st,msg:"O Gemini respondeu com erro ("+st+")."};
+  }
+  const esperar=ms=>new Promise(r=>setTimeout(r,ms));
+  async function textoGemini(prompt,opts={}){
+    if(opts.pesquisa)throw {code:"pesquisa_indisponivel",msg:"A faixa gratuita do Gemini não pesquisa na web."};
+    const parts=[];
+    for(let i=0;i<(opts.images||[]).length;i++){const img=await reduzir(opts.images[i]);const tipo=/^image\/(jpeg|png|webp)$/.test(img.type)?img.type:"image/jpeg";
+      if(opts.rotulos&&opts.rotulos[i]!=null)parts.push({text:"Foto da peça "+opts.rotulos[i]+":"});
+      parts.push({inline_data:{mime_type:tipo,data:await blobBase64(img)}})}
+    parts.push({text:String(prompt)});
+    const corpo={contents:[{role:"user",parts}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:16000}};
+    if(opts.modelTier==="quick")corpo.generationConfig.thinkingConfig={thinkingLevel:"low"};
+    for(let tent=0;tent<2;tent++){
+      let r;
+      try{r=await fetch(GEMINI.url(GEMINI.modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":chave},body:JSON.stringify(corpo),signal:opts.signal,credentials:"omit",referrerPolicy:"no-referrer"})}
+      catch(e){if(e&&e.name==="AbortError")throw {code:"cancelled"};throw {code:"rede",msg:"Não foi possível falar com o Gemini (sem conexão?)."}}
+      let j=null;try{j=await r.json()}catch{}
+      if(!r.ok){
+        /* Limite por minuto: o Google diz quanto esperar; até 40 segundos, espera e tenta mais uma vez */
+        const ri=(((j&&j.error&&j.error.details)||[]).find(d=>d&&typeof d.retryDelay==="string")||{}).retryDelay;
+        const seg=ri?parseFloat(ri):NaN;
+        if(r.status===429&&tent===0&&seg>0&&seg<=40){await esperar(seg*1000+500);continue}
+        throw erroGemini(r.status,j)}
+      if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:"O Gemini recusou este pedido."};
+      const c=j&&Array.isArray(j.candidates)&&j.candidates[0];
+      if(!c)throw {code:"invalid_json",text:"",message:"resposta vazia"};
+      if(/SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/.test(String(c.finishReason||"")))throw {code:"refusal",msg:"O Gemini recusou este pedido."};
+      const t=((c.content&&c.content.parts)||[]).filter(p=>p&&typeof p.text==="string"&&!p.thought).map(p=>p.text).join("");
+      return {texto:t,fontes:[],cortada:c.finishReason==="MAX_TOKENS",modelo:GEMINI.modelo,uso:j.usageMetadata||null};
+    }
+  }
   /* JSON da resposta: aceita objeto ou array, com ou sem bloco de código; senão, erro invalid_json com o texto */
   function lerJson(t){
     t=String(t||"").trim();const m=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(t);if(m)t=m[1].trim();
@@ -79,13 +124,15 @@ const IA=(()=>{
     return v;
   }
   /* Testar: lista de modelos (não gera texto, não custa tokens) */
-  async function testar(k){
-    k=String(k||chave||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
+  async function testar(k,p=prov){
+    k=String(k||(p===prov?chave:"")||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
+    if(p==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com o Google. Confira a internet."}}
+      if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}return true}
     let r;try{r=await fetch(URL_MODELOS,{headers:cab(k),credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com a Anthropic. Confira a internet."}}
     if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroHttp(r.status,j)}
     return true;
   }
   /* Mesma interface do "sample" do artifact, para mexer pouco no resto do app */
   const sample={json,limits:async()=>({images:{maxCount:5}})};
-  return {carregar,ativa,salvar,apagar,testar,formatoOk,sample,texto,json,MODELOS};
+  return {carregar,ativa,provedor,usar,salvar,apagar,testar,formatoOk,sample,texto,json,MODELOS,GEMINI};
 })();

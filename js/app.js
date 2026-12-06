@@ -982,9 +982,10 @@ function extrairJson(t,chave){
 function lookCompleto(cats){return cats.has("S")&&(cats.has("V")||(["C","K","O"].some(k=>cats.has(k))&&["P","B","J"].some(k=>cats.has(k))))}
 /* Mensagem de erro da IA (chave, limite, rede, crédito) e o botão de montar por regras quando a IA falha */
 const MSG_IA={cancelled:"Parado.",not_granted:"A chave da API foi recusada. Confira em Configurações.",rate_limited:"Muitas consultas seguidas. Espere um minuto e tente de novo.",
-  overloaded:"O serviço da Anthropic está sobrecarregado agora. Tente daqui a pouco ou monte por regras.",sem_credito:"A conta da chave está sem crédito. Confira no Console da Anthropic.",
-  offline:"Sem conexão com a internet.",rede:"Não foi possível falar com a Anthropic (sem conexão?).",refusal:"A Anthropic recusou este pedido. Reformule ou monte por regras."};
-function msgErroIA(e,padrao){return MSG_IA[e&&e.code]||padrao}
+  overloaded:"O serviço de IA está sobrecarregado agora. Tente daqui a pouco ou monte por regras.",sem_credito:"A conta da chave está sem crédito. Confira no Console da Anthropic.",
+  offline:"Sem conexão com a internet.",rede:"Não foi possível falar com o serviço de IA (sem conexão?).",refusal:"A IA recusou este pedido. Reformule ou monte por regras."};
+/* A mensagem do próprio erro (ex.: limite gratuito do Gemini) vale quando for mais específica */
+function msgErroIA(e,padrao){if(e&&e.code==="rate_limited"&&e.msg)return e.msg;if(e&&e.code==="not_granted"&&e.msg)return e.msg;return MSG_IA[e&&e.code]||padrao}
 function botaoRegras(el,fn,mala){const b=document.createElement("button");b.type="button";b.className="btn sm";b.style.marginTop="8px";b.style.display="block";
   b.textContent=mala?"Montar a mala por regras, sem IA":"Montar por regras, sem IA";b.onclick=fn;el.append(b)}
 async function jsonDoAssessor(prompt,opts,chave){
@@ -2051,9 +2052,16 @@ function renderSalvos(){
 /* Linha de estado da IA na aba Look e em Configurações */
 function renderIaInfo(){
   const on=IA.ativa();
-  const l=$("#iaModo");if(l){l.textContent=on?"Com IA (chave configurada neste aparelho).":"Sem IA: os looks são montados por regras, no próprio aparelho. ";
+  const nomeIA=IA.provedor()==="gemini"?"Gemini":"Claude";
+  const l=$("#iaModo");if(l){l.textContent=on?"Com IA ("+nomeIA+", chave configurada neste aparelho).":"Sem IA: os looks são montados por regras, no próprio aparelho. ";
     if(!on){const b=document.createElement("button");b.type="button";b.className="lnk";b.textContent="Configurar IA";b.onclick=abrirConfig;l.append(b)}}
-  const s=$("#cfg-key-estado");if(s)s.textContent=on?"Chave salva neste aparelho. A IA está ligada.":"Nenhuma chave salva. A IA está desligada: o app funciona por regras.";
+  const s=$("#cfg-key-estado");if(s)s.textContent=on?"Chave do "+nomeIA+" salva neste aparelho. A IA está ligada.":"Nenhuma chave do "+nomeIA+" salva. A IA está desligada: o app funciona por regras.";
+  const g=IA.provedor()==="gemini";
+  document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>{r.checked=r.value===IA.provedor()});
+  const ag=$("#cfg-aviso-gemini"),aa=$("#cfg-aviso-anthropic");if(ag&&aa){ag.classList.toggle("hidden",!g);aa.classList.toggle("hidden",g)}
+  const ki=$("#cfg-key");if(ki)ki.placeholder=g?"AIza…":"sk-ant-…";
+  const kl=$("#cfg-key-l");if(kl)kl.textContent=g?"Chave da API do Gemini (Google AI Studio)":"Chave da API do Claude (Claude Console)";
+  const kc=$("#cfg-key-como");if(kc)kc.textContent=g?"Crie a chave grátis em aistudio.google.com (Get API key), com uma conta Google. Veja na Ajuda as ressalvas da faixa gratuita.":"Crie a chave em platform.claude.com (API Keys). É paga por uso; veja na Ajuda quanto custa e como outra pessoa pode pagar.";
   const ap=$("#cfg-key-apagar");if(ap)ap.disabled=!on;
   const tb=$("#pf-tend-btn");if(tb){tb.disabled=!on;tb.title=on?"":"Precisa da chave da IA (Configurações)"}
   const tn=$("#pf-tend-nota");if(tn)tn.textContent=on?"Consulta a IA (sem pesquisa na web) e mostra uma prévia antes de gravar.":"Disponível só com a chave da IA, em Configurações.";
@@ -2069,7 +2077,7 @@ $("#cfgBtn").onclick=abrirConfig;
 $("#cfgClose").onclick=()=>$("#cfgDlg").close();
 $("#cfg-key-salvar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();
-  if(!IA.formatoOk(k)){cfgMsg("A chave não parece uma chave da API da Anthropic (começa com sk-ant-). Confira e cole de novo.");return}
+  if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AIza). Confira e cole de novo.":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-). Confira e cole de novo.");return}
   const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando a chave…");
   try{await IA.testar(k);await IA.salvar(k);$("#cfg-key").value="";state.sample=IA.sample;cfgMsg("Chave válida e salva neste aparelho.")}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+" Nada foi salvo.")}
@@ -2077,11 +2085,14 @@ $("#cfg-key-salvar").onclick=async()=>{
 };
 $("#cfg-key-testar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();if(!k&&!IA.ativa()){cfgMsg("Cole a chave antes de testar.");return}
-  if(k&&!IA.formatoOk(k)){cfgMsg("A chave não parece uma chave da API da Anthropic (começa com sk-ant-).");return}
+  if(k&&!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AIza).":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-).");return}
   const b=$("#cfg-key-testar");b.disabled=true;cfgMsg("Testando…");
   try{await IA.testar(k||undefined);cfgMsg(k?"A chave funciona. Toque em Salvar chave para usá-la.":"A chave salva funciona.")}
   catch(e){cfgMsg((e&&e.msg)||"Não foi possível testar a chave.")}finally{b.disabled=false}
 };
+/* Troca de IA: cada uma guarda a sua chave; a escolhida passa a valer na hora */
+document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>r.onchange=async()=>{
+  if(!r.checked)return;await IA.usar(r.value);state.sample=IA.ativa()?IA.sample:null;$("#cfg-key").value="";cfgMsg("");renderIaInfo()});
 $("#cfg-key-apagar").onclick=async()=>{
   try{await IA.apagar();state.sample=null;cfgMsg("Chave apagada deste aparelho. Os looks voltam a ser montados por regras.")}
   catch{cfgMsg("Não foi possível apagar a chave. Tente de novo.")}renderIaInfo()};
@@ -2106,7 +2117,7 @@ function estacaoAtual(){const m=new Date().getMonth()+1;return m===12||m<=2?"ver
 /* Duas etapas: 1) pesquisa das tendências da estação na web (com a chave do Claude; se a pesquisa não estiver disponível,
    usa o que o modelo sabe e avisa); 2) revisão das peças pelas fotos, em lotes, com o resultado da pesquisa.
    Tudo aparece numa prévia; só grava com o toque em Salvar. Peças em "dispensadas" (Discordo) nunca voltam a ser marcadas. */
-const TEND_LOTE=8;
+const TEND_LOTE=8;let GEMINI_PAUSA=6000;
 $("#pf-tend-btn").onclick=async()=>{
   const st=$("#pf-tend-st"),prev=$("#pf-tend-prev");prev.innerHTML="";prev.classList.add("hidden");st.classList.remove("hidden");
   if(!IA.ativa()){st.textContent="Precisa da chave da IA, em Configurações.";return}
@@ -2136,6 +2147,7 @@ Responda só com JSON: {"tendencias":"...","datadas":"..."}`;
     /* 2) Revisão das peças pelas fotos (as sem foto vão só pela descrição) */
     const achadas=[];let falhas=0;
     for(let i=0;i<disp.length;i+=TEND_LOTE){
+      if(i&&IA.provedor()==="gemini")await new Promise(r=>setTimeout(r,GEMINI_PAUSA));
       const lote=disp.slice(i,i+TEND_LOTE);st.textContent=`Revendo as peças pelas fotos: ${i+1} a ${i+lote.length} de ${disp.length}…`;
       const imgs=[],rot=[];
       for(const p of lote){try{const bl=p.assetId?await Dados.fotos.blob(p.assetId):null;if(bl instanceof Blob){imgs.push(bl);rot.push(p.code)}}catch{}}
@@ -2164,7 +2176,7 @@ Responda só com JSON: {"pecas":[{"code":"C01","motivo":"..."}]}`;
     uniqP.forEach(x=>{const li=document.createElement("li");li.textContent=x.code+" — "+(byCode(x.code).nome||"")+": "+x.motivo;ul.append(li)});
     prev.append(h2,ul);
     const nota=t=>{const n=document.createElement("p");n.className="status";n.textContent=t;prev.append(n)};
-    if(semPesquisa)nota("A pesquisa na web não está disponível para esta chave (no Console da Anthropic, a pesquisa pode estar desligada): as referências vieram do conhecimento do modelo.");
+    if(semPesquisa)nota(IA.provedor()==="gemini"?"O Gemini gratuito não pesquisa na web: as referências vieram do conhecimento do modelo.":"A pesquisa na web não está disponível para esta chave (no Console da Anthropic, a pesquisa pode estar desligada): as referências vieram do conhecimento do modelo.");
     if(fontes.length)nota("Fontes consultadas: "+fontes.map(f=>(f.titulo||"")+" ("+(()=>{try{return new URL(f.url).hostname}catch{return ""}})()+")").join("; ")+".");
     if(falhas)nota(falhas+" lote(s) de peças não puderam ser revistos; toque de novo mais tarde para completar.");
     if(dispensadas.size)nota("Peças em que você tocou em Discordo não foram marcadas: "+[...dispensadas].join(", ")+".");

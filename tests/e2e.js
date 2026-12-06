@@ -28,10 +28,19 @@ function previsaoSimulada(){const dias=[...Array(16)].map((_,i)=>hojeIso(i));con
 /* Anthropic simulada: fila de respostas programadas; guarda o que foi enviado */
 const CHAVE_TESTE="sk-ant-api03-"+"x".repeat(40);
 let filaIA=[];const enviados=[];let pesquisaWeb=true;
+const CHAVE_GEMINI="AIza"+"Teste".repeat(7);let filaGem=[];const enviadosGem=[];
 async function prepararRotas(ctx,externos){
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,async rt=>{const u=new URL(rt.request().url());
     if(u.hostname==="geocoding-api.open-meteo.com")return rt.fulfill({json:{results:[{name:"Cidade Exemplo",latitude:-25.4,longitude:-49.2,admin1:"Estado Exemplo",country:"Brasil",country_code:"BR"}]}});
     if(u.hostname==="api.open-meteo.com")return rt.fulfill({json:previsaoSimulada()});
+    if(u.hostname==="generativelanguage.googleapis.com"){const h=rt.request().headers();
+      if(u.searchParams.has("key"))return rt.fulfill({status:400,json:{error:{message:"chave na URL"}}});
+      if(h["x-goog-api-key"]!==CHAVE_GEMINI)return rt.fulfill({status:400,json:{error:{code:400,message:"API key not valid. Please pass a valid API key.",status:"INVALID_ARGUMENT"}}});
+      if(/\/models$/.test(u.pathname))return rt.fulfill({json:{models:[{name:"models/gemini-3.8-flash"}]}});
+      const corpo=JSON.parse(rt.request().postData()||"{}");enviadosGem.push({url:u.href,corpo});
+      const prox=filaGem.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
+      if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
+      return rt.fulfill({json:{candidates:[{content:{role:"model",parts:[{text:"pensando",thought:true},{text:JSON.stringify(prox)}]},finishReason:"STOP"}],usageMetadata:{}}})}
     if(u.hostname==="api.anthropic.com"){const h=rt.request().headers();
       if(h["x-api-key"]!==CHAVE_TESTE)return rt.fulfill({status:401,json:{type:"error",error:{type:"authentication_error",message:"invalid x-api-key"}}});
       if(h["anthropic-dangerous-direct-browser-access"]!=="true")return rt.fulfill({status:400,json:{error:{message:"cors"}}});
@@ -319,6 +328,40 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     confere(/pesquisa na web não está disponível/.test(await p.textContent("#pf-tend-prev")),"tendências sem pesquisa na web: avisa e segue");
     pesquisaWeb=true;
+    /* Gemini gratuito */
+    log.push("Gemini gratuito");
+    await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
+    confere(!(await p.evaluate(()=>IA.ativa()))&&!(await p.isHidden("#cfg-aviso-gemini"))&&/melhorar os produtos/.test(await p.textContent("#cfg-aviso-gemini")),"Gemini escolhido: sem chave ainda e aviso do uso dos dados pelo Google");
+    await p.fill("#cfg-key","AIza"+"Errada".repeat(6));await p.click("#cfg-key-salvar");
+    await p.waitForFunction(()=>/Nada foi salvo/.test(document.querySelector("#cfg-key-status").textContent));
+    confere(!(await p.evaluate(()=>IA.ativa())),"Gemini: chave recusada não é salva");
+    await p.fill("#cfg-key",CHAVE_GEMINI);await p.click("#cfg-key-salvar");
+    await p.waitForFunction(()=>/salva neste aparelho/.test(document.querySelector("#cfg-key-status").textContent));
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini"),"Gemini: chave válida salva");
+    await p.click("#cfgClose");await limparHistorico(p);
+    const lookF={principal:{pecas:["V1","S2","L1","A1","A3"],porque:"Destaque no brinco."},alternativa:{pecas:["C1","J1","S2","L1","A1","A5"],porque:"Blusa para dentro."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]};
+    filaGem=[{status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"quota",details:[{"@type":"type.googleapis.com/google.rpc.RetryInfo",retryDelay:"1s"}]}}},lookF];
+    let g0=enviadosGem.length;r=await montar(p,{pedido:"trabalho"});
+    confere(cods(r.principal).slice().sort().join()==="A1,A3,L1,S2,V1","Gemini: look da resposta (texto do raciocínio ignorado)",cods(r.principal).join());
+    confere(enviadosGem.length-g0===2,"Gemini: limite por minuto, espera e tenta de novo");
+    const eg=enviadosGem[enviadosGem.length-1];
+    confere(eg.corpo.generationConfig.responseMimeType==="application/json"&&!/key=/.test(eg.url)&&/gemini-3\.8-flash:generateContent/.test(eg.url),"Gemini: pedido em JSON, chave só no cabeçalho");
+    confere(/de uma mulher/.test(JSON.stringify(eg.corpo))&&!/AIza/.test(JSON.stringify(eg.corpo)),"Gemini: mesmo pedido no feminino, sem a chave no corpo");
+    filaGem=[{status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"daily quota"}}}];
+    r=await montar(p,{pedido:"passeio"});
+    confere(/Limite gratuito do Gemini/.test(await p.textContent("#lookStatus"))&&await p.evaluate(()=>[...document.querySelectorAll("#lookStatus button")].some(b=>/regras/.test(b.textContent))),"Gemini: limite do dia avisa e oferece regras");
+    await p.evaluate(()=>{GEMINI_PAUSA=0});
+    const nLotes=Math.ceil((PECAS_F.length+2)/8);
+    filaGem=[{tendencias:"Alfaiataria fluida.",datadas:"skinny"},...Array(nLotes).fill(0).map(()=>({pecas:[{code:"P2",motivo:"modelagem datada"}]}))];
+    g0=enviadosGem.length;
+    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
+    confere(/Gemini gratuito não pesquisa/.test(await p.textContent("#pf-tend-prev"))&&enviadosGem.length-g0===1+nLotes&&enviadosGem.slice(g0+1).every(x=>x.corpo.contents[0].parts.some(q=>q.inline_data)),"Gemini: tendências sem pesquisa, peças revistas pelas fotos");
+    await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="anthropic"]');await p.waitForTimeout(200);
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="anthropic"),"voltar ao Claude: a chave do Claude continua guardada");
+    await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini"),"e a do Gemini também");
+    await p.click("#cfgClose");
     await ctx.close();
 
     /* ---------- 5. Backup em partes ---------- */

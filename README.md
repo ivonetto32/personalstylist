@@ -5,7 +5,7 @@ PWA sem servidor: instala no celular, funciona sem internet e guarda tudo **só 
 
 - **Dois modos:** guarda-roupa feminino ou masculino (escolhido na primeira abertura; muda em Meu estilo). O feminino tem vestidos e macacões (V), saias (J), bolsas (L) e acessórios variados, e monta cada look com bolsa e acessórios, com um ponto de destaque e metais coerentes.
 - **Sem IA:** os looks e a mala são montados por regras no próprio aparelho (formalidade da ocasião, clima, rodízio, cores, regras de trabalho, blazer, gravata e terno).
-- **IA opcional:** cada pessoa pode cadastrar a própria chave da API da Anthropic em Configurações. A chamada vai direto do navegador para `api.anthropic.com`, com a chave do usuário, guardada só no aparelho e fora do backup. Com a chave ativa, vão à Anthropic a lista de peças, o perfil de Meu estilo, o pedido e as fotos das peças (no cadastro e em Atualizar tendências, que também pesquisa as tendências da estação na web).
+- **IA opcional:** em Configurações, cada pessoa escolhe a IA e cadastra a própria chave: **Gemini** (Google, faixa gratuita; o Google pode usar os dados enviados para melhorar os produtos dele e não há pesquisa na web) ou **Claude** (Anthropic, pago por uso). A chamada vai direto do navegador para `generativelanguage.googleapis.com` ou `api.anthropic.com`, com a chave do usuário, guardada só no aparelho e fora do backup. O modelo gratuito do Gemini fica em `js/ia.js` (`GEMINI.modelo`). Com a chave ativa, vão à Anthropic a lista de peças, o perfil de Meu estilo, o pedido e as fotos das peças (no cadastro e em Atualizar tendências, que também pesquisa as tendências da estação na web).
 - **Previsão do tempo:** Open-Meteo (sem chave). Sai do aparelho só o nome da cidade e as coordenadas.
 - **Backup:** arquivo `.json` baixado no aparelho; a restauração aceita também os backups do app Guarda-roupas que rodava no Claude (inclusive em partes).
 
@@ -30,6 +30,6 @@ PWA sem servidor: instala no celular, funciona sem internet e guarda tudo **só 
 ## Segurança
 
 - Sem dependências externas: nem CDN, nem biblioteca. A fonte (Schibsted Grotesk, licença OFL) está em `fonts/`.
-- CSP: scripts só do próprio site; conexões só com `api.anthropic.com`, `api.open-meteo.com` e `geocoding-api.open-meteo.com`.
+- CSP: scripts só do próprio site; conexões só com `api.anthropic.com`, `generativelanguage.googleapis.com`, `api.open-meteo.com` e `geocoding-api.open-meteo.com`.
 - Respostas da IA e arquivos importados são tratados como dado: JSON validado, exibido como texto, e nada é gravado sem um toque do usuário.
 - Nada de chave, token, foto real ou backup real no repositório (veja `.gitignore`).
