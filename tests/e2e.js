@@ -28,6 +28,7 @@ function previsaoSimulada(){const dias=[...Array(16)].map((_,i)=>hojeIso(i));con
 /* Anthropic simulada: fila de respostas programadas; guarda o que foi enviado */
 const CHAVE_TESTE="sk-ant-api03-"+"x".repeat(40);
 let filaIA=[];const enviados=[];let pesquisaWeb=true;
+let gemRecusa=new Set(),gemSemPensar=false;
 const CHAVE_GEMINI="AQ.Ab8"+"Teste_x-9".repeat(5)+"Zk";/* formato novo do AI Studio (53 caracteres) */let filaGem=[];const enviadosGem=[];
 async function prepararRotas(ctx,externos){
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,async rt=>{const u=new URL(rt.request().url());
@@ -38,7 +39,12 @@ async function prepararRotas(ctx,externos){
       if(h["x-goog-api-key"]!==CHAVE_GEMINI&&/^AQ\./.test(h["x-goog-api-key"]||""))return rt.fulfill({status:401,json:{error:{code:401,message:"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.",status:"UNAUTHENTICATED",details:[{reason:"ACCESS_TOKEN_TYPE_UNSUPPORTED"}]}}});
       if(h["x-goog-api-key"]!==CHAVE_GEMINI)return rt.fulfill({status:400,json:{error:{code:400,message:"API key not valid. Please pass a valid API key.",status:"INVALID_ARGUMENT"}}});
       if(/\/models$/.test(u.pathname))return rt.fulfill({json:{models:[{name:"models/gemini-3.8-flash"}]}});
-      const corpo=JSON.parse(rt.request().postData()||"{}");enviadosGem.push({url:u.href,corpo});
+      const corpo=JSON.parse(rt.request().postData()||"{}");
+      const mod=(/models\/([^:]+):/.exec(u.pathname)||[])[1];
+      if(gemRecusa.has(mod))return rt.fulfill({status:404,json:{error:{code:404,status:"NOT_FOUND",message:`models/${mod} is not found for API version v1beta, or is not supported for generateContent.`}}});
+      if(gemSemPensar&&corpo.generationConfig&&corpo.generationConfig.thinkingConfig)return rt.fulfill({status:400,json:{error:{code:400,status:"INVALID_ARGUMENT",message:"Invalid value at 'generation_config.thinking_config.thinking_level'"}}});
+      if(/\{\\?"ok\\?":true\}/.test(JSON.stringify(corpo.contents)))return rt.fulfill({json:{candidates:[{content:{parts:[{text:'{"ok":true}'}]},finishReason:"STOP"}]}});
+      enviadosGem.push({url:u.href,corpo,modelo:mod});
       const prox=filaGem.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
       if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
       if(prox.atraso){await new Promise(r=>setTimeout(r,prox.atraso));try{return await rt.fulfill({json:{candidates:[{content:{parts:[{text:JSON.stringify(prox.resp)}]},finishReason:"STOP"}]}})}catch{return}}
@@ -344,8 +350,23 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(!(await p.evaluate(()=>IA.ativa())),"Gemini: chave recusada não é salva");
     await p.fill("#cfg-key",CHAVE_GEMINI);await p.click("#cfg-key-salvar");
     await p.waitForFunction(()=>/salva neste aparelho/.test(document.querySelector("#cfg-key-status").textContent));
-    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini"),"Gemini: chave válida salva");
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini")&&/gemini-3\.8-flash respondeu/.test(await p.textContent("#cfg-key-status")),"Gemini: chave válida salva depois de um teste real do modelo");
     await p.click("#cfgClose");await limparHistorico(p);
+    /* Modelo fora da conta e raciocínio recusado: o app troca de modelo, tira o ajuste e lembra o modelo que funcionou */
+    gemRecusa=new Set(["gemini-3.8-flash"]);gemSemPensar=true;
+    filaGem=[[{categoria:"L",nome:"Bolsa saco",cor:"preto",tecido:"couro",estampa:"lisa",detalhe:"alça de ombro",formalidade:3,estacao:"todas"}]];
+    await p.click('nav button[data-tab="pecas"]');let nA=await p.evaluate(()=>state.pieces.length);
+    await p.setInputFiles("#fileIn",[{name:"m1.png",mimeType:"image/png",buffer:png([0,0,0])}]);
+    await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nA,{timeout:15000});
+    confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Bolsa saco"&&x.cat==="L")),"Gemini: modelo recusado (404) → usa o seguinte e identifica a peça");
+    confere(enviadosGem[enviadosGem.length-1].modelo==="gemini-3.6-flash"&&await p.evaluate(async()=>await Dados.config.get("gemini_modelo"))==="gemini-3.6-flash","Gemini: lembra o modelo que funcionou");
+    gemRecusa=new Set();gemSemPensar=false;
+    /* Erro desconhecido do Google aparece com o detalhe, para a pessoa informar */
+    filaGem=[{status:400,json:{error:{code:400,status:"FAILED_PRECONDITION",message:"User location is not supported for the API use."}}}];
+    nA=await p.evaluate(()=>state.pieces.length);
+    await p.setInputFiles("#fileIn",[{name:"m2.png",mimeType:"image/png",buffer:png([9,9,9])}]);
+    await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nA,{timeout:15000});
+    confere(/FAILED_PRECONDITION: User location is not supported/.test(await p.textContent("#addStatus")),"Gemini: o motivo exato do Google aparece na tela",await p.textContent("#addStatus"));
     /* Cadastro com o Gemini: IA que não responde não trava a tela (limite de tempo), e depois "Identificar com a IA" completa */
     await p.evaluate(()=>{const o=IA.sample.json;window.__jsonOrig=o;IA.sample.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
     filaGem=[{atraso:4000,resp:[]}];
@@ -366,7 +387,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cods(r.principal).slice().sort().join()==="A1,A3,L1,S2,V1","Gemini: look da resposta (texto do raciocínio ignorado)",cods(r.principal).join());
     confere(enviadosGem.length-g0===2,"Gemini: limite por minuto, espera e tenta de novo");
     const eg=enviadosGem[enviadosGem.length-1];
-    confere(eg.corpo.generationConfig.responseMimeType==="application/json"&&!/key=/.test(eg.url)&&/gemini-3\.8-flash:generateContent/.test(eg.url),"Gemini: pedido em JSON, chave só no cabeçalho");
+    confere(eg.corpo.generationConfig.responseMimeType==="application/json"&&!/key=/.test(eg.url)&&/gemini-[\w.\-]+-flash:generateContent/.test(eg.url),"Gemini: pedido em JSON, chave só no cabeçalho");
     confere(/de uma mulher/.test(JSON.stringify(eg.corpo))&&!/AIza/.test(JSON.stringify(eg.corpo)),"Gemini: mesmo pedido no feminino, sem a chave no corpo");
     filaGem=[{status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"daily quota"}}}];
     r=await montar(p,{pedido:"passeio"});

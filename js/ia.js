@@ -77,14 +77,16 @@ const IA=(()=>{
     return {texto:t,fontes:[...new Map(fontes.map(f=>[f.url,f])).values()].slice(0,8),cortada:j.stop_reason==="max_tokens",modelo:String(j.model||MODELOS[tier]),uso:j.usage||null};
   }
   /* Gemini (Google): mesma entrada e saída da função texto. A faixa gratuita não pesquisa na web. */
+  /* Erro do Gemini com o detalhe que o Google devolveu (sem a chave), para a pessoa poder informar */
+  const semChave=t=>String(t||"").replace(/AQ\.[\w.\-]+|AIza[\w\-]+/g,"[chave]");
   function erroGemini(st,corpo){
     const e=corpo&&corpo.error||{},m=String(e.message||""),stt=String(e.status||"");
-    const razao=JSON.stringify(e.details||[]);
+    const razao=JSON.stringify(e.details||[]);const detalhe=semChave(`Gemini ${st}${stt?" "+stt:""}${m?": "+m.slice(0,180):""}`);
     if(st===401||st===403||/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(m+stt+razao))
-      return {code:"not_granted",msg:"A chave do Gemini foi recusada. Confira se copiou a chave inteira: no AI Studio, abra a chave e use “Copy key” (a lista mostra só um pedaço). Se continuar, crie uma chave nova."};
-    if(st===429||stt==="RESOURCE_EXHAUSTED")return {code:"rate_limited",msg:"Limite gratuito do Gemini atingido. Espere um minuto (ou, se for o limite do dia, até amanhã)."};
-    if(st>=500)return {code:"overloaded",msg:"O Gemini está sobrecarregado agora."};
-    return {code:"http_"+st,msg:"O Gemini respondeu com erro ("+st+")."};
+      return {code:"not_granted",detalhe,msg:"A chave do Gemini foi recusada. Confira se copiou a chave inteira: no AI Studio, abra a chave e use “Copy key” (a lista mostra só um pedaço). Se continuar, crie uma chave nova."};
+    if(st===429||stt==="RESOURCE_EXHAUSTED")return {code:"rate_limited",detalhe,msg:"Limite gratuito do Gemini atingido. Espere um minuto (ou, se for o limite do dia, até amanhã)."};
+    if(st>=500)return {code:"overloaded",detalhe,msg:"O Gemini está sobrecarregado agora."};
+    return {code:"http_"+st,detalhe,msg:"O Gemini respondeu com erro ("+detalhe+")."};
   }
   const esperar=ms=>new Promise(r=>setTimeout(r,ms));
   /* Limite de tempo de cada chamada (padrão 2 minutos): a tela nunca fica presa esperando para sempre */
@@ -92,6 +94,33 @@ const IA=(()=>{
     const t=setTimeout(()=>{estourou=true;ctl.abort()},opts.limiteMs||120000);
     if(opts.signal){if(opts.signal.aborted)ctl.abort();else opts.signal.addEventListener("abort",()=>ctl.abort(),{once:true})}
     return {signal:ctl.signal,fim:()=>clearTimeout(t),erro:e=>estourou?{code:"timeout",msg:"A IA demorou demais para responder."}:(e&&e.name==="AbortError"?{code:"cancelled"}:null)}}
+  /* Modelos gratuitos, em ordem de preferência: se o Google recusar um (fora da conta ou fora da faixa gratuita), tenta o seguinte
+     e lembra o que funcionou neste aparelho */
+  const GEM_RESERVA=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3-flash"];
+  let gemModelo="";
+  async function modelosGemini(){if(!gemModelo){try{const m=await Dados.config.get("gemini_modelo");if(typeof m==="string"&&/^gemini-[\w.\-]+$/.test(m))gemModelo=m}catch{}}
+    return [...new Set([gemModelo,GEMINI.modelo,...GEM_RESERVA].filter(Boolean))]}
+  const modeloRecusado=(st,j)=>{const m=String(j&&j.error&&j.error.message||"");return st===404||(st===400&&/model/i.test(m)&&/not found|not supported|is not available|no longer available|unsupported|does not exist/i.test(m))};
+  const pensamentoRecusado=(st,j)=>st===400&&/thinking/i.test(String(j&&j.error&&j.error.message||""));
+  /* Uma chamada generateContent com troca de modelo, ajuste do raciocínio e espera no limite por minuto */
+  async function gerarGemini(k,corpo,opts={}){
+    const fila=await modelosGemini();let i=0,esperou=false,ultimo=null;
+    for(let volta=0;volta<8&&i<fila.length;volta++){
+      const modelo=fila[i];const lim=comLimite(opts);let r,j=null;
+      try{r=await fetch(GEMINI.url(modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":k},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+        try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
+      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:"Não foi possível falar com o Gemini (sem conexão?)."}}
+      lim.fim();
+      if(r.ok){if(modelo!==gemModelo){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
+      ultimo=erroGemini(r.status,j);
+      if(modeloRecusado(r.status,j)){i++;continue}
+      if(pensamentoRecusado(r.status,j)&&corpo.generationConfig&&corpo.generationConfig.thinkingConfig){delete corpo.generationConfig.thinkingConfig;continue}
+      const ri=(((j&&j.error&&j.error.details)||[]).find(d=>d&&typeof d.retryDelay==="string")||{}).retryDelay;const seg=ri?parseFloat(ri):NaN;
+      if(r.status===429&&!esperou&&seg>0&&seg<=40){esperou=true;await esperar(seg*1000+500);continue}
+      throw ultimo;
+    }
+    throw ultimo||{code:"http_404",msg:"Nenhum modelo gratuito do Gemini respondeu."};
+  }
   async function textoGemini(prompt,opts={}){
     if(opts.pesquisa)throw {code:"pesquisa_indisponivel",msg:"A faixa gratuita do Gemini não pesquisa na web."};
     const parts=[];
@@ -101,26 +130,13 @@ const IA=(()=>{
     parts.push({text:String(prompt)});
     const corpo={contents:[{role:"user",parts}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:16000}};
     if(opts.modelTier==="quick"||opts.pensar==="low")corpo.generationConfig.thinkingConfig={thinkingLevel:"low"};
-    for(let tent=0;tent<2;tent++){
-      let r;
-      const lim=comLimite(opts);let j=null;
-      try{r=await fetch(GEMINI.url(GEMINI.modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":chave},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
-        try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
-      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:"Não foi possível falar com o Gemini (sem conexão?)."}}
-      lim.fim();
-      if(!r.ok){
-        /* Limite por minuto: o Google diz quanto esperar; até 40 segundos, espera e tenta mais uma vez */
-        const ri=(((j&&j.error&&j.error.details)||[]).find(d=>d&&typeof d.retryDelay==="string")||{}).retryDelay;
-        const seg=ri?parseFloat(ri):NaN;
-        if(r.status===429&&tent===0&&seg>0&&seg<=40){await esperar(seg*1000+500);continue}
-        throw erroGemini(r.status,j)}
-      if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:"O Gemini recusou este pedido."};
-      const c=j&&Array.isArray(j.candidates)&&j.candidates[0];
-      if(!c)throw {code:"invalid_json",text:"",message:"resposta vazia"};
-      if(/SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/.test(String(c.finishReason||"")))throw {code:"refusal",msg:"O Gemini recusou este pedido."};
-      const t=((c.content&&c.content.parts)||[]).filter(p=>p&&typeof p.text==="string"&&!p.thought).map(p=>p.text).join("");
-      return {texto:t,fontes:[],cortada:c.finishReason==="MAX_TOKENS",modelo:GEMINI.modelo,uso:j.usageMetadata||null};
-    }
+    const {j,modelo}=await gerarGemini(chave,corpo,opts);
+    if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:"O Gemini recusou este pedido."};
+    const c=j&&Array.isArray(j.candidates)&&j.candidates[0];
+    if(!c)throw {code:"invalid_json",text:"",message:"resposta vazia"};
+    if(/SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/.test(String(c.finishReason||"")))throw {code:"refusal",msg:"O Gemini recusou este pedido."};
+    const t=((c.content&&c.content.parts)||[]).filter(p=>p&&typeof p.text==="string"&&!p.thought).map(p=>p.text).join("");
+    return {texto:t,fontes:[],cortada:c.finishReason==="MAX_TOKENS",modelo,uso:j.usageMetadata||null};
   }
   /* JSON da resposta: aceita objeto ou array, com ou sem bloco de código; senão, erro invalid_json com o texto */
   function lerJson(t){
@@ -138,7 +154,11 @@ const IA=(()=>{
   async function testar(k,p=prov){
     k=String(k||(p===prov?chave:"")||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
     if(p==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com o Google. Confira a internet."}}
-      if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}return true}
+      if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}
+      /* Teste completo: uma resposta curtinha do modelo (gratuito), para conferir a chave e o modelo de verdade */
+      const {j,modelo}=await gerarGemini(k,{contents:[{role:"user",parts:[{text:'Responda só com o JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:200,thinkingConfig:{thinkingLevel:"low"}}},{limiteMs:60000});
+      const c=j&&j.candidates&&j.candidates[0];if(!c)throw {code:"invalid_json",msg:"O Gemini respondeu vazio ao teste."};
+      return {modelo}}
     let r;try{r=await fetch(URL_MODELOS,{headers:cab(k),credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com a Anthropic. Confira a internet."}}
     if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroHttp(r.status,j)}
     return true;

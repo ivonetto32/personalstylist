@@ -323,7 +323,7 @@ $("#selIdent").onclick=async()=>{
       if(!blobs.length)continue;
       let info;
       try{info=await comRelogio(st,`Identificando peças ${i+1} a ${i+lote.length} de ${lista.length}`,()=>identificarFotos(blobs))}
-      catch(e){motivo=e&&e.code==="timeout"?"a IA demorou demais":e&&e.code==="rate_limited"?(e.msg||"limite de uso da IA atingido"):e&&e.code==="not_granted"?"a chave foi recusada":"a IA não respondeu";
+      catch(e){motivo=motivoIA(e);
         if(e&&["not_granted","rate_limited","offline","rede"].includes(e.code))break;continue}
       if(!Array.isArray(info))continue;
       for(let j=0;j<ps.length;j++){const p=ps[j],d=info[j]||{};if(!d||typeof d!=="object")continue;
@@ -371,6 +371,9 @@ $("#delGo").onclick=async()=>{
   addMsg(`${ok} peça${ok===1?"":"s"} excluída${ok===1?"":"s"}.`+(falhas.length?" Não foi possível excluir: "+falhas.join(", ")+".":""));
 };
 $("#addBtn").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("#addBtn").click()}});
+/* Motivo curto de uma falha da IA, com o detalhe do serviço (sem a chave) para a pessoa poder informar */
+function motivoIA(e){const c=e&&e.code;const base=c==="not_granted"?"a chave da API foi recusada":c==="rate_limited"?"o limite de uso da IA foi atingido":c==="timeout"?"a IA demorou demais":c==="offline"||c==="rede"?"sem conexão":c==="invalid_json"?"a resposta veio fora do formato":"a IA não respondeu";
+  return base+(e&&e.detalhe?" — "+e.detalhe:"")}
 /* Identificação das peças pelas fotos (cadastro e "Identificar com a IA"): devolve um array, na ordem das fotos */
 async function identificarFotos(blobs,lacPrompt=""){
   const n=blobs.length;
@@ -409,8 +412,7 @@ Em cada objeto, inclua também "lacuna": o número da lacuna que esta peça pree
         try{
           info=await comRelogio(st,`Identificando peças ${i+1} a ${i+chunk.length} de ${items.length}`,()=>identificarFotos(chunk.map(x=>x.blob),lacPrompt));
         }catch(err){
-          if(err.code==="not_granted"){motivo="a chave da API foi recusada"}
-          else motivo=err.code==="rate_limited"?"limite de uso da IA atingido":err.code==="timeout"?"a IA demorou demais":err.code==="offline"||err.code==="rede"?"sem conexão":"a IA não respondeu";
+          motivo=motivoIA(err);
         }
         if(!Array.isArray(info))semId+=chunk.length;
       }
@@ -1024,7 +1026,8 @@ const MSG_IA={cancelled:"Parado.",not_granted:"A chave da API foi recusada. Conf
   overloaded:"O serviço de IA está sobrecarregado agora. Tente daqui a pouco ou monte por regras.",sem_credito:"A conta da chave está sem crédito. Confira no Console da Anthropic.",
   offline:"Sem conexão com a internet.",rede:"Não foi possível falar com o serviço de IA (sem conexão?).",refusal:"A IA recusou este pedido. Reformule ou monte por regras."};
 /* A mensagem do próprio erro (ex.: limite gratuito do Gemini) vale quando for mais específica */
-function msgErroIA(e,padrao){if(e&&e.code==="rate_limited"&&e.msg)return e.msg;if(e&&e.code==="not_granted"&&e.msg)return e.msg;return MSG_IA[e&&e.code]||padrao}
+function msgErroIA(e,padrao){if(e&&e.code==="rate_limited"&&e.msg)return e.msg;if(e&&e.code==="not_granted"&&e.msg)return e.msg;
+  return (MSG_IA[e&&e.code]||padrao)+(e&&e.detalhe&&!MSG_IA[e.code]?" ("+e.detalhe+")":"")}
 function botaoRegras(el,fn,mala){const b=document.createElement("button");b.type="button";b.className="btn sm";b.style.marginTop="8px";b.style.display="block";
   b.textContent=mala?"Montar a mala por regras, sem IA":"Montar por regras, sem IA";b.onclick=fn;el.append(b)}
 async function jsonDoAssessor(prompt,opts,chave){
@@ -2118,16 +2121,16 @@ $("#cfg-key-salvar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();
   if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza). Confira se copiou a chave inteira e cole de novo.":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-). Confira e cole de novo.");return}
   const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando a chave…");
-  try{await IA.testar(k);await IA.salvar(k);$("#cfg-key").value="";state.sample=IA.sample;cfgMsg("Chave válida e salva neste aparelho.")}
-  catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+" Nada foi salvo.")}
+  try{const t=await IA.testar(k);await IA.salvar(k);$("#cfg-key").value="";state.sample=IA.sample;cfgMsg("Chave válida e salva neste aparelho."+(t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":""))}
+  catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
   finally{b.disabled=false;renderIaInfo()}
 };
 $("#cfg-key-testar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();if(!k&&!IA.ativa()){cfgMsg("Cole a chave antes de testar.");return}
   if(k&&!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza).":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-).");return}
   const b=$("#cfg-key-testar");b.disabled=true;cfgMsg("Testando…");
-  try{await IA.testar(k||undefined);cfgMsg(k?"A chave funciona. Toque em Salvar chave para usá-la.":"A chave salva funciona.")}
-  catch(e){cfgMsg((e&&e.msg)||"Não foi possível testar a chave.")}finally{b.disabled=false}
+  try{const t=await IA.testar(k||undefined);cfgMsg((k?"A chave funciona. Toque em Salvar chave para usá-la.":"A chave salva funciona.")+(t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":""))}
+  catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":""))}finally{b.disabled=false}
 };
 /* Troca de IA: cada uma guarda a sua chave; a escolhida passa a valer na hora */
 document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>r.onchange=async()=>{
