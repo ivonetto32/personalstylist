@@ -238,6 +238,14 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(!cods(r.principal).includes("C4"),"IA: peça não marcada sai do look de trabalho",cods(r.principal).join());
     confere(!(cods(r.principal).includes("P2")&&!cods(r.principal).includes("K2")),"IA: calça do terno corrigida",cods(r.principal).join());
     confere((r.avisos||[]).length>0||/Troquei|Tirei|troc/i.test(await p.textContent("#lookOut")),"IA: correção avisada na tela");
+    /* Endireitar as fotos com a IA (Claude: 5 fotos por consulta, modelo rápido) */
+    const nFotos=await p.evaluate(()=>state.pieces.filter(x=>x.assetId).length);
+    filaIA=Array(Math.ceil(nFotos/5)).fill(0).map((_,i)=>Array(5).fill(0).map((_,j)=>({girar:i===0&&j===0?180:0})));
+    const alvoG=await p.evaluate(()=>state.pieces.filter(x=>x.assetId)[0].assetId);const nE=enviados.length;
+    await p.click('nav button[data-tab="pecas"]');await p.click("#selMenu summary");await p.click("#selGirar");
+    await p.waitForFunction(()=>/endireitada|precisou girar/.test(document.querySelector("#addStatus").textContent),null,{timeout:20000});
+    confere(/1 foto\(s\) endireitada/.test(await p.textContent("#addStatus"))&&enviados.length-nE===Math.ceil(nFotos/5)&&enviados[nE].model==="claude-haiku-5-5","Endireitar as fotos: 1 foto girada, consultas no modelo rápido",await p.textContent("#addStatus"));
+    confere(await p.evaluate(async id=>{const b=await createImageBitmap(await Dados.fotos.blob(id));return b.width===48&&b.height===64},alvoG),"Endireitar: foto girada 180° mantém as medidas");
     /* sem crédito → mensagem e regras */
     filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];
     r=await montar(p,{pedido:"passeio"});
@@ -354,11 +362,12 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.click("#cfgClose");await limparHistorico(p);
     /* Modelo fora da conta e raciocínio recusado: o app troca de modelo, tira o ajuste e lembra o modelo que funcionou */
     gemRecusa=new Set(["gemini-3.8-flash"]);gemSemPensar=true;
-    filaGem=[[{categoria:"L",nome:"Bolsa saco",cor:"preto",tecido:"couro",estampa:"lisa",detalhe:"alça de ombro",formalidade:3,estacao:"todas"}]];
+    filaGem=[[{categoria:"L",nome:"Bolsa saco",cor:"preto",tecido:"couro",estampa:"lisa",detalhe:"alça de ombro",formalidade:3,estacao:"todas",girar:90}]];
     await p.click('nav button[data-tab="pecas"]');let nA=await p.evaluate(()=>state.pieces.length);
     await p.setInputFiles("#fileIn",[{name:"m1.png",mimeType:"image/png",buffer:png([0,0,0])}]);
     await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nA,{timeout:15000});
     confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Bolsa saco"&&x.cat==="L")),"Gemini: modelo recusado (404) → usa o seguinte e identifica a peça");
+    confere(await p.evaluate(async()=>{const x=state.pieces.find(q=>q.nome==="Bolsa saco");const b=await createImageBitmap(await Dados.fotos.blob(x.assetId));return b.width===64&&b.height===48}),"cadastro: foto de lado é endireitada pela IA (girar 90)");
     confere(enviadosGem[enviadosGem.length-1].modelo==="gemini-3.6-flash"&&await p.evaluate(async()=>await Dados.config.get("gemini_modelo"))==="gemini-3.6-flash","Gemini: lembra o modelo que funcionou");
     gemRecusa=new Set();gemSemPensar=false;
     /* Erro desconhecido do Google aparece com o detalhe, para a pessoa informar */

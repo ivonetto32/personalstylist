@@ -327,6 +327,7 @@ $("#selIdent").onclick=async()=>{
         if(e&&["not_granted","rate_limited","offline","rede"].includes(e.code))break;continue}
       if(!Array.isArray(info))continue;
       for(let j=0;j<ps.length;j++){const p=ps[j],d=info[j]||{};if(!d||typeof d!=="object")continue;
+        if([90,180,270].includes(Number(d.girar))){try{const nb=await rotacionarBlob(blobs[j],Number(d.girar));await state.assets.upload(nb,{id:p.assetId})}catch{}}
         const tx=(x,n)=>String(x??"").slice(0,n||100);
         const ch={nome:tx(d.nome,120),cor:tx(d.cor),tecido:tx(d.tecido),estampa:tx(d.estampa),detalhe:tx(d.detalhe,200),
           formalidade:Math.min(5,Math.max(1,Math.round(Number(d.formalidade))||3)),estacao:["todas","verão","meia-estação","inverno"].includes(d.estacao)?d.estacao:"todas"};
@@ -337,6 +338,33 @@ $("#selIdent").onclick=async()=>{
       }
     }
     st.textContent=`${feitas} de ${lista.length} peça(s) identificada(s).`+(motivo?` Algumas ficaram sem dados porque ${motivo}; tente de novo mais tarde.`:" Toque numa peça para conferir.");
+  }finally{state.identificando=false;$("#addBtn").classList.remove("busy")}
+};
+/* Endireitar as fotos que entraram de lado ou de cabeça para baixo: a IA só diz o giro de cada foto (consulta leve) */
+$("#selGirar").onclick=async()=>{
+  selMenu.open=false;const st=$("#addStatus");st.classList.remove("hidden");
+  state.sample=IA.ativa()?IA.sample:null;
+  if(!state.sample){st.textContent="Para endireitar as fotos com a IA, cadastre a chave em Configurações (engrenagem). Sem ela, use Girar na ficha de cada peça.";return}
+  const lista=state.pieces.filter(p=>p.assetId);if(!lista.length){st.textContent="Nenhuma peça com foto.";return}
+  if(state.identificando)return;state.identificando=true;$("#addBtn").classList.add("busy");
+  let max=3;try{const l=await state.sample.limits();max=Math.max(1,Math.min(6,l.images.maxCount))}catch{}
+  let giradas=0,motivo="";const feitosId=new Set();
+  try{
+    for(let i=0;i<lista.length;i+=max){
+      const lote=lista.slice(i,i+max).filter(p=>!feitosId.has(p.assetId)),blobs=[],ps=[];
+      for(const p of lote){try{const b=await Dados.fotos.blob(p.assetId);if(b instanceof Blob){blobs.push(b);ps.push(p);feitosId.add(p.assetId)}}catch{}}
+      if(!blobs.length)continue;
+      let info;
+      try{info=await comRelogio(st,`Conferindo as fotos ${i+1} a ${Math.min(i+max,lista.length)} de ${lista.length}`,()=>state.sample.json(
+`Há ${blobs.length} foto(s) de peças de roupa, sapatos ou acessórios, na ordem enviada. Para cada uma, diga quantos graus a foto precisa girar no sentido horário para a peça ficar na posição natural de vê-la no cabide ou vestida (gola, alças ou cintura para cima; sapato com a sola para baixo): 0, 90, 180 ou 270. Peças sem posição definida (anel, pulseira, colar enrolado) ou na dúvida: 0.
+Responda só com um array JSON de ${blobs.length} objeto(s), na mesma ordem: [{"girar":0}]`,{images:blobs,modelTier:"quick",pensar:"low"}))}
+      catch(e){motivo=motivoIA(e);if(e&&["not_granted","rate_limited","offline","rede"].includes(e.code))break;continue}
+      if(!Array.isArray(info))continue;
+      for(let j=0;j<ps.length;j++){const g=Number(info[j]&&info[j].girar);if(![90,180,270].includes(g))continue;
+        try{const b=await Dados.fotos.blob(ps[j].assetId);const nb=await rotacionarBlob(b,g);await state.assets.upload(nb,{id:ps[j].assetId});giradas++}catch{}}
+    }
+    renderPecas();if(state.current)renderLook();
+    st.textContent=(giradas?`${giradas} foto(s) endireitada(s).`:"Nenhuma foto precisou girar.")+(motivo?` Algumas fotos não foram conferidas porque ${motivo}.`:"")+(giradas?" Se alguma ficou errada, use Girar na ficha da peça.":"");
   }finally{state.identificando=false;$("#addBtn").classList.remove("busy")}
 };
 $("#selDel").onclick=()=>{
@@ -374,12 +402,19 @@ $("#addBtn").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.p
 /* Motivo curto de uma falha da IA, com o detalhe do serviço (sem a chave) para a pessoa poder informar */
 function motivoIA(e){const c=e&&e.code;const base=c==="not_granted"?"a chave da API foi recusada":c==="rate_limited"?"o limite de uso da IA foi atingido":c==="timeout"?"a IA demorou demais":c==="offline"||c==="rede"?"sem conexão":c==="invalid_json"?"a resposta veio fora do formato":"a IA não respondeu";
   return base+(e&&e.detalhe?" — "+e.detalhe:"")}
+/* Gira uma foto (graus no sentido horário) e devolve outra, em JPEG */
+async function rotacionarBlob(blob,deg){
+  const bmp=await createImageBitmap(blob);const w=bmp.width,h=bmp.height,side=deg%180!==0;
+  const cv=document.createElement("canvas");cv.width=side?h:w;cv.height=side?w:h;
+  const ctx=cv.getContext("2d");ctx.translate(cv.width/2,cv.height/2);ctx.rotate(deg*Math.PI/180);ctx.drawImage(bmp,-w/2,-h/2);
+  const out=await new Promise(r=>cv.toBlob(r,"image/jpeg",.92));if(!out)throw new Error("sem imagem");return out}
 /* Identificação das peças pelas fotos (cadastro e "Identificar com a IA"): devolve um array, na ordem das fotos */
 async function identificarFotos(blobs,lacPrompt=""){
   const n=blobs.length;
   return await state.sample.json(genero(`Você está catalogando peças de um guarda-roupa masculino. Há ${n} foto(s), cada uma com UMA peça, na ordem enviada.
 Responda só com um array JSON de ${n} objeto(s), na mesma ordem das fotos, assim:
-[{"categoria":"C","nome":"Camisa social azul-clara","cor":"azul-claro","tecido":"algodão","estampa":"lisa","detalhe":"colarinho italiano, botões de madrepérola","formalidade":4,"estacao":"todas"}]
+[{"categoria":"C","nome":"Camisa social azul-clara","cor":"azul-claro","tecido":"algodão","estampa":"lisa","detalhe":"colarinho italiano, botões de madrepérola","formalidade":4,"estacao":"todas","girar":0}]
+girar: quantos graus a foto precisa girar no sentido horário para a peça ficar na posição natural de vê-la no cabide ou vestida (gola, alças ou cintura para cima; sapato com a sola para baixo): 0, 90, 180 ou 270. Fotos tiradas com o celular deitado costumam vir de lado ou de cabeça para baixo. Para peças sem posição definida (anel, pulseira, colar enrolado) ou na dúvida, 0.
 ${fem()?`categoria: C (blusa, camisa, camiseta, regata, top, cropped, body), P (calça, legging), B (short, bermuda), J (saia), V (vestido, macacão, macaquinho), K (blazer, casaco, jaqueta, cardigã, malha, colete, kimono), S (sapato, scarpin, sandália, rasteira, mule, sapatilha, tênis, bota), L (bolsa, clutch, carteira de mão, mochila), A (brinco, colar, pulseira, anel, cinto, lenço, echarpe, óculos, relógio, acessório de cabelo, chapéu, outro acessório), O (outro). No nome, comece pelo tipo da peça (ex.: "Blusa…", "Vestido midi…", "Saia lápis…", "Scarpin…", "Bolsa transversal…", "Brinco de argola…", "Colar…"). Em acessórios, diga no detalhe o metal ou material e o tamanho (delicado, médio, maxi).`:`categoria: C (camisa, camiseta, polo, regata), P (calça), B (bermuda), K (blazer, paletó, casaco, jaqueta, malha, suéter), S (sapato, tênis, bota), A (cinto, gravata, óculos, relógio, outro acessório), O (outro). No nome, comece pelo tipo da peça (ex.: "Camiseta…", "Regata…", "Blazer…", "Suéter…", "Jaqueta…", "Tênis…", "Sapato…", "Relógio…").`}
 formalidade: 1 (bem casual) a 5 (traje formal). estacao: verão, meia-estação, inverno ou todas.
 detalhe: o que distingue esta peça das parecidas no armário. Tudo em português do Brasil.${lacPrompt}`),{images:blobs,modelTier:"default",pensar:"low"});
@@ -399,7 +434,7 @@ $("#fileIn").onchange=async e=>{
     }
     let max=5;state.sample=IA.ativa()?IA.sample:null;
     if(state.sample){try{const l=await state.sample.limits();max=l.images?Math.max(1,Math.min(6,l.images.maxCount)):0}catch{max=0}}
-    const taken=[];let semId=0,motivo="";
+    const taken=[];let semId=0,motivo="",girou=0;
     /* Lacunas da lista (sem as de "Já tenho"): o assessor diz se alguma foto preenche uma delas; a lista só muda com o toque dele */
     const lacs=lacunasAtivas().slice(0,40),achadas=new Map();
     const lacPrompt=lacs.length?`
@@ -418,6 +453,7 @@ Em cada objeto, inclua também "lacuna": o número da lacuna que esta peça pree
       }
       for(let j=0;j<chunk.length;j++){
         const d=Array.isArray(info)?(info[j]||{}):{};
+        if([90,180,270].includes(Number(d.girar))){try{const nb=await rotacionarBlob(chunk[j].blob,Number(d.girar));await state.assets.upload(nb,{id:chunk[j].assetId});girou++}catch{}}
         const cat=Object.hasOwn(CAT1,d.categoria)?d.categoria:"O";const code=nextCode(cat,taken);taken.push(code);
         const nl=Number(d.lacuna);if(Number.isInteger(nl)&&nl>=1&&nl<=lacs.length){const l=lacs[nl-1];const a=achadas.get(l.ch)||{...l,codes:[]};a.codes.push(code);achadas.set(l.ch,a)}
         const tx=(x,n)=>String(x??"").slice(0,n||100);
@@ -427,7 +463,7 @@ Em cada objeto, inclua também "lacuna": o número da lacuna que esta peça pree
       }
       await registrarCodigos(taken);
     }
-    st.textContent=`${items.length} peça(s) adicionada(s). Toque numa peça para conferir os dados.`+(falhouEnvio.length?` Não foi possível enviar ${falhouEnvio.length===1?"a foto "+falhouEnvio[0]:"as fotos "+falhouEnvio.join(", ")}: escolha de novo.`:"")+(semId?` Não consegui identificar ${semId} (${motivo||"a IA não está disponível"}): estão em Outros. Para tentar de novo, toque em ⋮ (Mais opções) e em Identificar com a IA as peças sem dados; ou preencha na ficha.`:"")+(!state.sample&&items.length?" Sem a chave da API, as peças entram em Outros: toque em cada uma para escolher a categoria (ela ganha o código certo) e preencher nome, cor e formalidade.":"");
+    st.textContent=`${items.length} peça(s) adicionada(s). Toque numa peça para conferir os dados.`+(girou?` ${girou} foto(s) estava(m) de lado ou de cabeça para baixo e foi(ram) endireitada(s); se alguma ficou errada, use Girar na ficha.`:"")+(falhouEnvio.length?` Não foi possível enviar ${falhouEnvio.length===1?"a foto "+falhouEnvio[0]:"as fotos "+falhouEnvio.join(", ")}: escolha de novo.`:"")+(semId?` Não consegui identificar ${semId} (${motivo||"a IA não está disponível"}): estão em Outros. Para tentar de novo, toque em ⋮ (Mais opções) e em Identificar com a IA as peças sem dados; ou preencha na ficha.`:"")+(!state.sample&&items.length?" Sem a chave da API, as peças entram em Outros: toque em cada uma para escolher a categoria (ela ganha o código certo) e preencher nome, cor e formalidade.":"");
     if(achadas.size)st.append(blocoLacunasPreenchidas([...achadas.values()]));
   }catch(err){st.textContent="Algo falhou no envio. As peças já salvas continuam aqui; tente de novo com as que faltaram."}
   finally{$("#addBtn").classList.remove("busy")}
