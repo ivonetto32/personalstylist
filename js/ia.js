@@ -10,7 +10,8 @@ const IA=(()=>{
   const ESFORCO={default:"medium",quick:"low"};
   /* Gemini: modelo da faixa gratuita (a lista do Google muda: troque aqui se ele sair da faixa gratuita) */
   const GEMINI={modelo:"gemini-3.8-flash",url:m=>"https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent",modelos:"https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"};
-  const PROVS={anthropic:{cfg:"anthropic_key",re:/^sk-ant-[A-Za-z0-9_\-]{20,300}$/},gemini:{cfg:"gemini_key",re:/^AIza[0-9A-Za-z_\-]{30,45}$/}};
+  const PROVS={anthropic:{cfg:"anthropic_key",re:/^sk-ant-[A-Za-z0-9_\-]{20,300}$/},/* Gemini: chaves novas do AI Studio (desde maio de 2026) começam com "AQ." (cerca de 53 caracteres); as antigas, com "AIza" */
+    gemini:{cfg:"gemini_key",re:/^(AIza[0-9A-Za-z_\-]{30,45}|AQ\.[0-9A-Za-z_\-.]{30,120})$/}};
   let prov="anthropic",chave="";
   async function carregar(){
     try{const p=await Dados.config.get("ia_provedor");prov=PROVS[p]?p:"anthropic"}catch{prov="anthropic"}
@@ -77,7 +78,9 @@ const IA=(()=>{
   /* Gemini (Google): mesma entrada e saída da função texto. A faixa gratuita não pesquisa na web. */
   function erroGemini(st,corpo){
     const e=corpo&&corpo.error||{},m=String(e.message||""),stt=String(e.status||"");
-    if(st===403||/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(m+stt))return {code:"not_granted",msg:"A chave do Gemini foi recusada. Confira em Configurações."};
+    const razao=JSON.stringify(e.details||[]);
+    if(st===401||st===403||/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(m+stt+razao))
+      return {code:"not_granted",msg:"A chave do Gemini foi recusada. Confira se copiou a chave inteira: no AI Studio, abra a chave e use “Copy key” (a lista mostra só um pedaço). Se continuar, crie uma chave nova."};
     if(st===429||stt==="RESOURCE_EXHAUSTED")return {code:"rate_limited",msg:"Limite gratuito do Gemini atingido. Espere um minuto (ou, se for o limite do dia, até amanhã)."};
     if(st>=500)return {code:"overloaded",msg:"O Gemini está sobrecarregado agora."};
     return {code:"http_"+st,msg:"O Gemini respondeu com erro ("+st+")."};

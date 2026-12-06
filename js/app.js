@@ -2059,9 +2059,9 @@ function renderIaInfo(){
   const g=IA.provedor()==="gemini";
   document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>{r.checked=r.value===IA.provedor()});
   const ag=$("#cfg-aviso-gemini"),aa=$("#cfg-aviso-anthropic");if(ag&&aa){ag.classList.toggle("hidden",!g);aa.classList.toggle("hidden",g)}
-  const ki=$("#cfg-key");if(ki)ki.placeholder=g?"AIza…":"sk-ant-…";
+  const ki=$("#cfg-key");if(ki)ki.placeholder=g?"AQ.… (ou AIza…)":"sk-ant-…";
   const kl=$("#cfg-key-l");if(kl)kl.textContent=g?"Chave da API do Gemini (Google AI Studio)":"Chave da API do Claude (Claude Console)";
-  const kc=$("#cfg-key-como");if(kc)kc.textContent=g?"Crie a chave grátis em aistudio.google.com (Get API key), com uma conta Google. Veja na Ajuda as ressalvas da faixa gratuita.":"Crie a chave em platform.claude.com (API Keys). É paga por uso; veja na Ajuda quanto custa e como outra pessoa pode pagar.";
+  const kc=$("#cfg-key-como");if(kc)kc.textContent=g?"Crie a chave grátis em aistudio.google.com (Get API key), com uma conta Google. A chave começa com AQ. e tem cerca de 53 caracteres: abra a chave e toque em “Copy key” para copiar inteira. Veja na Ajuda as ressalvas da faixa gratuita.":"Crie a chave em platform.claude.com (API Keys). É paga por uso; veja na Ajuda quanto custa e como outra pessoa pode pagar.";
   const ap=$("#cfg-key-apagar");if(ap)ap.disabled=!on;
   const tb=$("#pf-tend-btn");if(tb){tb.disabled=!on;tb.title=on?"":"Precisa da chave da IA (Configurações)"}
   const tn=$("#pf-tend-nota");if(tn)tn.textContent=on?"Consulta a IA (sem pesquisa na web) e mostra uma prévia antes de gravar.":"Disponível só com a chave da IA, em Configurações.";
@@ -2077,7 +2077,7 @@ $("#cfgBtn").onclick=abrirConfig;
 $("#cfgClose").onclick=()=>$("#cfgDlg").close();
 $("#cfg-key-salvar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();
-  if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AIza). Confira e cole de novo.":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-). Confira e cole de novo.");return}
+  if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza). Confira se copiou a chave inteira e cole de novo.":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-). Confira e cole de novo.");return}
   const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando a chave…");
   try{await IA.testar(k);await IA.salvar(k);$("#cfg-key").value="";state.sample=IA.sample;cfgMsg("Chave válida e salva neste aparelho.")}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+" Nada foi salvo.")}
@@ -2085,7 +2085,7 @@ $("#cfg-key-salvar").onclick=async()=>{
 };
 $("#cfg-key-testar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();if(!k&&!IA.ativa()){cfgMsg("Cole a chave antes de testar.");return}
-  if(k&&!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AIza).":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-).");return}
+  if(k&&!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza).":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-).");return}
   const b=$("#cfg-key-testar");b.disabled=true;cfgMsg("Testando…");
   try{await IA.testar(k||undefined);cfgMsg(k?"A chave funciona. Toque em Salvar chave para usá-la.":"A chave salva funciona.")}
   catch(e){cfgMsg((e&&e.msg)||"Não foi possível testar a chave.")}finally{b.disabled=false}

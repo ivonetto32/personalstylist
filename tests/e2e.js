@@ -28,13 +28,14 @@ function previsaoSimulada(){const dias=[...Array(16)].map((_,i)=>hojeIso(i));con
 /* Anthropic simulada: fila de respostas programadas; guarda o que foi enviado */
 const CHAVE_TESTE="sk-ant-api03-"+"x".repeat(40);
 let filaIA=[];const enviados=[];let pesquisaWeb=true;
-const CHAVE_GEMINI="AIza"+"Teste".repeat(7);let filaGem=[];const enviadosGem=[];
+const CHAVE_GEMINI="AQ.Ab8"+"Teste_x-9".repeat(5)+"Zk";/* formato novo do AI Studio (53 caracteres) */let filaGem=[];const enviadosGem=[];
 async function prepararRotas(ctx,externos){
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,async rt=>{const u=new URL(rt.request().url());
     if(u.hostname==="geocoding-api.open-meteo.com")return rt.fulfill({json:{results:[{name:"Cidade Exemplo",latitude:-25.4,longitude:-49.2,admin1:"Estado Exemplo",country:"Brasil",country_code:"BR"}]}});
     if(u.hostname==="api.open-meteo.com")return rt.fulfill({json:previsaoSimulada()});
     if(u.hostname==="generativelanguage.googleapis.com"){const h=rt.request().headers();
       if(u.searchParams.has("key"))return rt.fulfill({status:400,json:{error:{message:"chave na URL"}}});
+      if(h["x-goog-api-key"]!==CHAVE_GEMINI&&/^AQ\./.test(h["x-goog-api-key"]||""))return rt.fulfill({status:401,json:{error:{code:401,message:"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.",status:"UNAUTHENTICATED",details:[{reason:"ACCESS_TOKEN_TYPE_UNSUPPORTED"}]}}});
       if(h["x-goog-api-key"]!==CHAVE_GEMINI)return rt.fulfill({status:400,json:{error:{code:400,message:"API key not valid. Please pass a valid API key.",status:"INVALID_ARGUMENT"}}});
       if(/\/models$/.test(u.pathname))return rt.fulfill({json:{models:[{name:"models/gemini-3.8-flash"}]}});
       const corpo=JSON.parse(rt.request().postData()||"{}");enviadosGem.push({url:u.href,corpo});
@@ -332,6 +333,11 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     log.push("Gemini gratuito");
     await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
     confere(!(await p.evaluate(()=>IA.ativa()))&&!(await p.isHidden("#cfg-aviso-gemini"))&&/melhorar os produtos/.test(await p.textContent("#cfg-aviso-gemini")),"Gemini escolhido: sem chave ainda e aviso do uso dos dados pelo Google");
+    await p.fill("#cfg-key","AQ.Ab8Tes");await p.click("#cfg-key-salvar");await p.waitForTimeout(100);
+    confere(/AQ\. ou AIza/.test(await p.textContent("#cfg-key-status")),"Gemini: chave cortada (só o pedaço da lista) é recusada antes do teste");
+    await p.fill("#cfg-key","AQ.Ab8"+"Errada_x".repeat(6));await p.click("#cfg-key-salvar");
+    await p.waitForFunction(()=>/Nada foi salvo/.test(document.querySelector("#cfg-key-status").textContent));
+    confere(/Copy key/.test(await p.textContent("#cfg-key-status")),"Gemini: chave AQ. recusada (401) explica como copiar a chave inteira");
     await p.fill("#cfg-key","AIza"+"Errada".repeat(6));await p.click("#cfg-key-salvar");
     await p.waitForFunction(()=>/Nada foi salvo/.test(document.querySelector("#cfg-key-status").textContent));
     confere(!(await p.evaluate(()=>IA.ativa())),"Gemini: chave recusada não é salva");
