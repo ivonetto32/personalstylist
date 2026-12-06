@@ -3,8 +3,9 @@
 Assessor de guarda-roupa pessoal: cadastre as peças com fotos e peça o look do dia ou a mala da viagem.
 PWA sem servidor: instala no celular, funciona sem internet e guarda tudo **só no aparelho** (IndexedDB).
 
+- **Dois modos:** guarda-roupa feminino ou masculino (escolhido na primeira abertura; muda em Meu estilo). O feminino tem vestidos e macacões (V), saias (J), bolsas (L) e acessórios variados, e monta cada look com bolsa e acessórios, com um ponto de destaque e metais coerentes.
 - **Sem IA:** os looks e a mala são montados por regras no próprio aparelho (formalidade da ocasião, clima, rodízio, cores, regras de trabalho, blazer, gravata e terno).
-- **IA opcional:** cada pessoa pode cadastrar a própria chave da API da Anthropic em Configurações. A chamada vai direto do navegador para `api.anthropic.com`, com a chave do usuário, guardada só no aparelho e fora do backup. Com a chave ativa, vão à Anthropic a lista de peças, o perfil de Meu estilo, o pedido e, no cadastro, as fotos das peças novas.
+- **IA opcional:** cada pessoa pode cadastrar a própria chave da API da Anthropic em Configurações. A chamada vai direto do navegador para `api.anthropic.com`, com a chave do usuário, guardada só no aparelho e fora do backup. Com a chave ativa, vão à Anthropic a lista de peças, o perfil de Meu estilo, o pedido e as fotos das peças (no cadastro e em Atualizar tendências, que também pesquisa as tendências da estação na web).
 - **Previsão do tempo:** Open-Meteo (sem chave). Sai do aparelho só o nome da cidade e as coordenadas.
 - **Backup:** arquivo `.json` baixado no aparelho; a restauração aceita também os backups do app Guarda-roupas que rodava no Claude (inclusive em partes).
 

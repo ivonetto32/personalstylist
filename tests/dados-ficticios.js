@@ -42,15 +42,49 @@ const PECAS=[
   ["A4","Cinto","marrom","couro",4,"todas",false,"",""],
   ["A5","Relógio","preto","aço",3,"todas",false,"",""],
 ];
-function backup({comFotos=true}={}){
+/* Guarda-roupa feminino fictício */
+const PECAS_F=[
+  ["C1","Blusa de seda","branca","seda",4,"todas",true,"",""],
+  ["C2","Camisa social","azul","algodão",4,"todas",true,"",""],
+  ["C3","Blusa canelada","preto","malha",3,"todas",true,"",""],
+  ["C4","Camiseta lisa","branca","algodão",1,"todas",false,"dia a dia",""],
+  ["C5","Top de treino","preto","poliamida",1,"todas",false,"academia",""],
+  ["P1","Calça de alfaiataria","preto","alfaiataria",4,"todas",true,"","K1"],
+  ["P2","Calça jeans reta","jeans","denim",2,"todas",false,"dia a dia",""],
+  ["P3","Legging de treino","preto","poliamida",1,"todas",false,"academia",""],
+  ["J1","Saia midi plissada","bege","crepe",3,"todas",true,"",""],
+  ["J2","Saia lápis","preto","alfaiataria",4,"todas",true,"",""],
+  ["V1","Vestido midi","verde","crepe",3,"todas",true,"",""],
+  ["V2","Vestido longo de festa","vermelha","seda",5,"todas",false,"festa",""],
+  ["B1","Short de linho","bege","linho",2,"verão",false,"passeio",""],
+  ["K1","Blazer de alfaiataria","preto","alfaiataria",4,"todas",true,"","P1"],
+  ["K2","Cardigã","cinza","tricô",2,"meia-estação",false,"dia a dia",""],
+  ["S1","Scarpin","preto","couro",5,"todas",true,"",""],
+  ["S2","Sapatilha","bege","couro",3,"todas",true,"",""],
+  ["S3","Tênis branco","branca","couro",2,"todas",false,"dia a dia",""],
+  ["S4","Tênis de corrida","cinza","tecido",1,"todas",false,"academia",""],
+  ["S5","Sandália de salto","marrom","couro",4,"verão",false,"",""],
+  ["L1","Bolsa estruturada","preto","couro",4,"todas",false,"",""],
+  ["L2","Bolsa transversal pequena","marrom","couro",2,"todas",false,"",""],
+  ["L3","Clutch","marrom","metalizado",5,"todas",false,"",""],
+  ["A1","Brinco de argola média dourado","marrom","metal dourado",3,"todas",false,"",""],
+  ["A2","Maxibrinco dourado","marrom","metal dourado",4,"todas",false,"",""],
+  ["A3","Colar delicado dourado","marrom","metal dourado",3,"todas",false,"",""],
+  ["A4","Colar grande prateado","cinza","metal prateado",4,"todas",false,"",""],
+  ["A5","Pulseira dourada","marrom","metal dourado",3,"todas",false,"",""],
+  ["A6","Cinto fino","preto","couro",3,"todas",false,"",""],
+  ["A7","Relógio dourado","marrom","aço dourado",3,"todas",false,"",""],
+];
+function backup({comFotos=true,feminino=false}={}){
   const docs=[],fotos={};
-  PECAS.forEach(([code,nome,cor,tecido,form,est,trab,obs,terno],i)=>{
+  (feminino?PECAS_F:PECAS).forEach(([code,nome,cor,tecido,form,est,trab,obs,terno],i)=>{
     const id="peca_"+code.toLowerCase(),assetId="foto_"+code.toLowerCase();
     docs.push({id,data:{kind:"peca",code,cat:code[0],nome,cor,tecido,estampa:"lisa",detalhe:"peça fictícia de teste "+code,obs,formalidade:form,estacao:est,
       tribunal:trab,indisponivel:false,terno,ternoSep:false,assetId,criadoEm:"2026-01-0"+(1+i%9)+"T10:00:00.000Z"}});
     if(comFotos)fotos[assetId]="data:image/png;base64,"+png(COR[cor]||[100,100,100]).toString("base64");
   });
-  docs.push({id:"perfil",data:{kind:"perfil",sobre:"Pessoa fictícia de teste",cidade:"Cidade Exemplo",dress:"social no trabalho",estilo:"clássico",cores:"",caimento:"",tendencias:"",aprendizados:""}});
+  docs.push({id:"perfil",data:{kind:"perfil",modo:feminino?"feminino":undefined,sobre:"Pessoa fictícia de teste",cidade:"Cidade Exemplo",dress:"social no trabalho",estilo:"clássico",cores:"",caimento:"",acessorios:feminino?"dourado, peças delicadas":"",tendencias:"",aprendizados:""}});
+  if(feminino)return {app:"guarda-roupas",versao:1,exportadoEm:"2026-12-02T12:00:00.000Z",docs,fotos};
   docs.push({id:"look_antigo",data:{kind:"look",pecas:["K1","C1","P1","S1","A3","A1"],ocasiao:"trabalho",porque:"",criadoEm:"2026-11-20T10:00:00.000Z",usadoEm:"2026-11-20",favorito:true}});
   return {app:"guarda-roupas",versao:1,exportadoEm:"2026-12-01T12:00:00.000Z",docs,fotos};
 }
@@ -61,4 +95,4 @@ function backupEmPartes(n=3){
   for(let i=1;i<n;i++){const f={};ks.slice((i-1)*tam,i*tam).forEach(k=>f[k]=b.fotos[k]);partes.push({app:b.app,versao:1,exportadoEm:b.exportadoEm,parte:i+1,partes:n,docs:[],fotos:f})}
   return partes;
 }
-module.exports={backup,backupEmPartes,png,PECAS};
+module.exports={backup,backupEmPartes,png,PECAS,PECAS_F};

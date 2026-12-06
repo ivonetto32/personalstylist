@@ -26,29 +26,45 @@ const IA=(()=>{
     if(st===400&&/credit|billing|balance/i.test(String(corpo&&corpo.error&&corpo.error.message||"")))return {code:"sem_credito",msg:"A conta da chave está sem crédito. Confira no Console da Anthropic."};
     return {code:"http_"+st,msg:"A Anthropic respondeu com erro ("+st+")."};
   }
+  /* Foto reduzida para a IA (até 1024 px): menos tokens, mesma leitura da peça */
+  async function reduzir(b,max=1024){
+    try{const bmp=await createImageBitmap(b);const sc=Math.min(1,max/Math.max(bmp.width,bmp.height));if(sc>=1&&b.size<600000)return b;
+      const cv=document.createElement("canvas");cv.width=Math.round(bmp.width*sc);cv.height=Math.round(bmp.height*sc);cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
+      const r=await new Promise(res=>cv.toBlob(res,"image/jpeg",0.85));return r||b}catch{return b}}
   async function blobBase64(b){const buf=new Uint8Array(await b.arrayBuffer());let s="";for(let i=0;i<buf.length;i+=0x8000)s+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));return btoa(s)}
 
-  /* Uma consulta: texto (e fotos, no cadastro) → texto da resposta */
+  /* Uma consulta: texto (e fotos) → texto da resposta. Com opts.pesquisa, a IA pode pesquisar na web (até 3 buscas);
+     as fontes encontradas voltam em "fontes" (título e endereço, exibidos só como texto). */
   async function texto(prompt,opts={}){
     if(!chave)throw {code:"sem_chave",msg:"Sem chave da API."};
     if(typeof navigator!=="undefined"&&navigator.onLine===false)throw {code:"offline",msg:"Sem conexão com a internet."};
     const tier=opts.modelTier==="quick"?"quick":"default";
     const conteudo=[];
-    for(const img of (opts.images||[])){const tipo=/^image\/(jpeg|png|webp|gif)$/.test(img.type)?img.type:"image/jpeg";conteudo.push({type:"image",source:{type:"base64",media_type:tipo,data:await blobBase64(img)}})}
+    for(const img0 of (opts.images||[])){const img=await reduzir(img0);const tipo=/^image\/(jpeg|png|webp|gif)$/.test(img.type)?img.type:"image/jpeg";
+      if(opts.rotulos&&opts.rotulos[conteudo.length/2|0]!=null)conteudo.push({type:"text",text:"Foto da peça "+opts.rotulos[conteudo.length/2|0]+":"});
+      conteudo.push({type:"image",source:{type:"base64",media_type:tipo,data:await blobBase64(img)}})}
     conteudo.push({type:"text",text:String(prompt)});
     const corpo={model:MODELOS[tier],max_tokens:16000,output_config:{effort:ESFORCO[tier]},messages:[{role:"user",content:conteudo}]};
+    if(opts.pesquisa)corpo.tools=[{type:"web_search_20250305",name:"web_search",max_uses:3,user_location:{type:"approximate",country:"BR"}}];
     const h=cab();
     /* Recusa por segurança no Opus: a própria API refaz no modelo de reserva */
     if(tier==="default"){corpo.fallbacks="default";h["anthropic-beta"]="server-side-fallback-2026-07-01"}
-    let r;
-    try{r=await fetch(URL_API,{method:"POST",headers:h,body:JSON.stringify(corpo),signal:opts.signal,credentials:"omit",referrerPolicy:"no-referrer"})}
-    catch(e){if(e&&e.name==="AbortError")throw {code:"cancelled"};throw {code:"rede",msg:"Não foi possível falar com a Anthropic (sem conexão?)."}}
-    let j=null;try{j=await r.json()}catch{}
-    if(!r.ok)throw erroHttp(r.status,j);
-    if(!j||!Array.isArray(j.content))throw {code:"invalid_json",text:"",message:"resposta vazia"};
-    if(j.stop_reason==="refusal")throw {code:"refusal",msg:"A Anthropic recusou este pedido."};
-    const t=j.content.filter(b=>b&&b.type==="text"&&typeof b.text==="string").map(b=>b.text).join("");
-    return {texto:t,cortada:j.stop_reason==="max_tokens",modelo:String(j.model||MODELOS[tier]),uso:j.usage||null};
+    let j=null,t="";const fontes=[];
+    /* Com pesquisa, a API pode pausar o turno (pause_turn): devolve-se a resposta como está e ela continua (até 4 vezes) */
+    for(let volta=0;volta<5;volta++){
+      let r;
+      try{r=await fetch(URL_API,{method:"POST",headers:h,body:JSON.stringify(corpo),signal:opts.signal,credentials:"omit",referrerPolicy:"no-referrer"})}
+      catch(e){if(e&&e.name==="AbortError")throw {code:"cancelled"};throw {code:"rede",msg:"Não foi possível falar com a Anthropic (sem conexão?)."}}
+      j=null;try{j=await r.json()}catch{}
+      if(!r.ok){const e=erroHttp(r.status,j);if(opts.pesquisa&&r.status===400&&e.code!=="sem_credito")e.code="pesquisa_indisponivel";throw e}
+      if(!j||!Array.isArray(j.content))throw {code:"invalid_json",text:"",message:"resposta vazia"};
+      if(j.stop_reason==="refusal")throw {code:"refusal",msg:"A Anthropic recusou este pedido."};
+      j.content.forEach(b=>{if(b&&b.type==="text"&&typeof b.text==="string")t+=b.text;
+        if(b&&b.type==="web_search_tool_result"&&Array.isArray(b.content))b.content.forEach(x=>{if(x&&typeof x.url==="string"&&/^https:\/\//.test(x.url))fontes.push({titulo:String(x.title||"").slice(0,120),url:x.url.slice(0,300)})})});
+      if(j.stop_reason!=="pause_turn")break;
+      corpo.messages=[...corpo.messages,{role:"assistant",content:j.content}];
+    }
+    return {texto:t,fontes:[...new Map(fontes.map(f=>[f.url,f])).values()].slice(0,8),cortada:j.stop_reason==="max_tokens",modelo:String(j.model||MODELOS[tier]),uso:j.usage||null};
   }
   /* JSON da resposta: aceita objeto ou array, com ou sem bloco de código; senão, erro invalid_json com o texto */
   function lerJson(t){
@@ -58,7 +74,8 @@ const IA=(()=>{
   }
   async function json(prompt,opts){
     const r=await texto(prompt,opts);const v=lerJson(r.texto);
-    if(v===undefined)throw {code:"invalid_json",text:r.texto,message:r.cortada?"cut by length":"json inválido"};
+    if(v===undefined)throw {code:"invalid_json",text:r.texto,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
+    if(opts&&opts.comFontes)return {valor:v,fontes:r.fontes};
     return v;
   }
   /* Testar: lista de modelos (não gera texto, não custa tokens) */

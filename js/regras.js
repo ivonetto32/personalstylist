@@ -4,7 +4,7 @@
    Devolve a mesma estrutura que a resposta da IA, para o app conferir e corrigir do mesmo jeito. */
 "use strict";
 const Regras=(()=>{
-  let H=null;/* ajudantes do app: subOf, ehBlazer, ehGravata, byCode, foraTend */
+  let H=null;/* ajudantes do app: subOf, ehBlazer, ehGravata, byCode, foraTend, fem, livreTrib */
   const init=h=>{H=h};
   const sem=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
   const form=p=>Math.min(5,Math.max(1,Number(p.formalidade)||3));
@@ -26,7 +26,7 @@ const Regras=(()=>{
   /* Alvo de formalidade (1 a 5) pelo pedido */
   function alvoDe(oc,ctx){
     const s=sem(oc);
-    if(ctx.terno)return 5;
+    if(ctx.terno)return H.fem&&H.fem()?4.5:5;
     if(ctx.trab)return 4;
     if(/casamento|formatura|cerimonia|gala|black tie|solenidade|posse|batizado|velorio/.test(s))return 4.5;
     if(/academia|treino|muscula|corrida|caminhada|esporte|ginastica|praia|piscina|litoral/.test(s))return 1;
@@ -54,6 +54,7 @@ const Regras=(()=>{
 
   /* Um look: devolve os códigos e o "como usar" */
   function umLook(ctx,alvo){
+    if(H.fem&&H.fem())return umLookF(ctx,alvo);
     const disp=ctx.disp,de=c=>disp.filter(p=>p.cat===c);
     const quente=ctx.maxT!=null&&ctx.maxT>=27,frio=ctx.maxT!=null&&ctx.maxT<=18,muitoFrio=ctx.maxT!=null&&ctx.maxT<=12;
     const eRegata=p=>/regata/i.test(p.nome||""),eCamiseta=p=>/camiseta|t-shirt/i.test(p.nome||"")&&!/\bpolo\b/i.test(p.nome||"");
@@ -114,8 +115,84 @@ const Regras=(()=>{
     if(f2.length)s+=(s?" ":"")+f2[0].charAt(0).toUpperCase()+f2.join("; ").slice(1)+".";
     return s||"Combinação escolhida pela formalidade da ocasião e pelas peças paradas há mais tempo.";
   }
+  /* ---- Modo feminino: vestido ou parte de cima e de baixo, bolsa e acessórios com um ponto de destaque ---- */
+  const metal=p=>{const t=sem([p.nome,p.cor,p.detalhe,p.tecido].join(" "));return /dourad|ouro|gold|bronze|cobre/.test(t)?"d":/prata|pratead|silver|aco\b|ródio|rodio/.test(t)?"p":""};
+  const grande=p=>/maxi|grande|statement|volumos|marcante/.test(sem([p.nome,p.detalhe].join(" ")));
+  function umLookF(ctx,alvo){
+    const disp=ctx.disp,de=c=>disp.filter(p=>p.cat===c),sub=p=>H.subOf(p);
+    const quente=ctx.maxT!=null&&ctx.maxT>=27,frio=ctx.maxT!=null&&ctx.maxT<=18,muitoFrio=ctx.maxT!=null&&ctx.maxT<=12;
+    const treino=ctx.usoPraiaTreino&&alvo<=1.5,noite=/jantar|festa|noite|teatro|casamento|formatura|aniversario|bar\b|show/.test(sem(ctx.ocasiao));
+    const nt=p=>nota(p,ctx,alvo);const pecas=[];
+    /* Base: vestido (ou macacão) ou parte de cima com calça, saia, short ou bermuda */
+    const curtos=p=>p.cat==="B"&&(ctx.trab||alvo>=3.5||frio);
+    const baixos=[...de("P"),...de("J"),...de("B").filter(p=>!curtos(p))].filter(p=>!(p.cat==="B"&&!quente&&!ctx.usoPraiaTreino&&alvo>2));
+    const vest=melhor(de("V").filter(p=>!(frio&&/alca|tomara|regata/.test(sem(p.nome)))),p=>nt(p)-(noite?0.5:0));
+    let baixo=melhor(baixos.length?baixos:[...de("P"),...de("J"),...de("B")],nt);
+    let cima=null,vestido=null;
+    const cimas=de("C").filter(p=>!/regata|cropped/.test(sem(p.nome))||quente||treino||alvo<=2.5);
+    const melhorCima=b=>melhor(cimas.length?cimas:de("C"),p=>nt(p)+penCor(p,b)+((alvo>=4&&/camiseta|regata|cropped/.test(sem(p.nome)))?3:0));
+    if(vest&&!treino){const c=baixo?melhorCima(baixo):null;
+      const notaCombo=baixo&&c?(nt(baixo)+nt(c))/2+penCor(c,baixo)*0.5:99;
+      if(!baixo||!c||nt(vest)<=notaCombo+ctx.rnd()*0.8-0.2)vestido=vest}
+    if(vestido)pecas.push(vestido.code);
+    else{if(baixo)pecas.push(baixo.code);cima=melhorCima(baixo);if(cima)pecas.push(cima.code)}
+    const base=vestido||cima;
+    /* Terceira peça: blazer em ocasião formal (sem calor), agasalho no frio */
+    let blazer=null;
+    if(!ctx.semBlz&&alvo>=4&&!quente){blazer=melhor(de("K").filter(H.ehBlazer),p=>nt(p)+penCor(p,base)*0.5);if(blazer)pecas.push(blazer.code)}
+    if(frio&&(!blazer||muitoFrio)){const k=melhor(de("K").filter(p=>p!==blazer&&!H.ehBlazer(p)),p=>nt(p)+(muitoFrio&&/sobretudo|casaco|trench|parka/.test(sem(p.nome))?-1:0));if(k)pecas.push(k.code)}
+    if(!base&&!pecas.some(c=>c[0]==="K")){const k=melhor(de("K"),nt);if(k)pecas.push(k.code)}
+    /* Sapato: salto e sapatilha nas ocasiões formais, tênis e rasteira no casual, tênis no treino */
+    const sap=melhor(de("S"),p=>{const t=sem(p.nome);return nt(p)+(treino&&!/tenis/.test(t)?4:0)+(alvo>=4&&/tenis|rasteir|chinelo/.test(t)?3:0)+(alvo<=2&&/salto|scarpin|stiletto/.test(t)?2:0)});
+    if(sap)pecas.push(sap.code);
+    /* Bolsa: estruturada no trabalho, menor à noite, transversal ou mochila no casual */
+    let bolsa=null;
+    if(!treino){bolsa=melhor(de("L"),p=>{const t=sem([p.nome,p.detalhe].join(" "));return nt(p)+(noite&&!/clutch|carteira|pequen|mini/.test(t)?1.5:0)+(ctx.trab&&/clutch|mochila|praia|palha/.test(t)?3:0)+(!ctx.trab&&!noite&&/clutch/.test(t)?1.5:0)});if(bolsa)pecas.push(bolsa.code)}
+    /* Acessórios: um destaque (brinco ou colar) e o resto discreto, com o mesmo metal */
+    const acs=de("A"),destaques=[];
+    if(!treino){
+      const brinco=melhor(acs.filter(p=>sub(p)==="Brincos"),p=>nt(p)+(ctx.trab&&grande(p)?1.5:0)+(noite&&!grande(p)?0.5:0));
+      if(brinco){pecas.push(brinco.code);destaques.push(brinco)}
+      const mt=brinco?metal(brinco):"";
+      const mesmoMetal=p=>!mt||!metal(p)||metal(p)===mt?0:2.5;
+      if(alvo>=2){
+        const colar=melhor(acs.filter(p=>sub(p)==="Colares"),p=>nt(p)+mesmoMetal(p)+(brinco&&grande(brinco)?(grande(p)?6:1.5):0)+(grande(p)&&ctx.trab?1:0));
+        if(colar&&!(brinco&&grande(brinco)&&grande(colar))){pecas.push(colar.code);destaques.push(colar)}
+        else{const pul=melhor(acs.filter(p=>sub(p)==="Pulseiras"),p=>nt(p)+mesmoMetal(p));if(pul){pecas.push(pul.code);destaques.push(pul)}}
+      }
+      if(frio&&!destaques.some(p=>sub(p)==="Colares")){const l=melhor(acs.filter(p=>sub(p)==="Lenços"),nt);if(l)pecas.push(l.code)}
+      if((baixo&&!vestido&&["P","J"].includes(baixo.cat)&&alvo>=3&&ctx.rnd()<0.5)||(vestido&&/cintur|cinto/.test(sem(vestido.obs+" "+vestido.detalhe)))){
+        const ci=melhor(acs.filter(p=>sub(p)==="Cintos"),p=>nt(p)+penCor(p,sap)*0.5);if(ci)pecas.push(ci.code)}
+      const rel=melhor(acs.filter(p=>sub(p)==="Relógios"),p=>nt(p)+mesmoMetal(p)+(noite?1.5:0));if(rel&&!noite)pecas.push(rel.code);
+      if(ctx.sol&&!ctx.trab&&alvo<=3.5){const oc=melhor(acs.filter(p=>sub(p)==="Óculos"),nt);if(oc)pecas.push(oc.code)}
+    }else{const rel=melhor(acs.filter(p=>sub(p)==="Relógios"&&/smart|esport/.test(sem(p.nome))),nt);if(rel)pecas.push(rel.code)}
+    return {pecas:[...new Set(pecas)],porque:comoUsarF({cima,vestido,baixo,blazer,destaques,bolsa,ctx,alvo,treino})};
+  }
+  function comoUsarF({cima,vestido,baixo,blazer,destaques,bolsa,ctx,treino}){
+    const f1=[];
+    if(vestido)f1.push(/macac/.test(sem(vestido.nome))?"Macacão como peça única":"Vestido como peça principal");
+    else if(cima){const t=sem(cima.nome);f1.push(/camisa/.test(t)?(baixo&&baixo.cat==="J"?"camisa para dentro da saia":"camisa para dentro ou meio para dentro"):/cropped|body/.test(t)?"blusa por fora":"blusa "+(baixo&&["J","P"].includes(baixo.cat)?"para dentro, marcando a cintura":"por fora"))}
+    if(blazer)f1.push("blazer aberto");
+    if(destaques.length&&!treino){const d=destaques[0];f1.push("destaque no "+(H.subOf(d)==="Brincos"?"brinco":H.subOf(d)==="Colares"?"colar":"acessório")+", o resto discreto")}
+    let s=f1.length?f1[0].charAt(0).toUpperCase()+f1.join(", ").slice(1)+".":"";
+    const f2=[];
+    if(ctx.chuva!=null&&ctx.chuva>=50)f2.push("leve guarda-chuva (chance de chuva de "+Math.round(ctx.chuva)+"%)");
+    if(ctx.minT!=null&&ctx.maxT!=null&&ctx.maxT-ctx.minT>=8&&ctx.minT<=15)f2.push("manhã fria: use camadas que possam ser tiradas");
+    if(f2.length)s+=(s?" ":"")+f2[0].charAt(0).toUpperCase()+f2.join("; ").slice(1)+".";
+    return s||"Combinação escolhida pela formalidade da ocasião e pelas peças paradas há mais tempo.";
+  }
+  function lacunaF(ctx,alvo){
+    const tem=(c,f)=>ctx.todas.some(p=>p.cat===c&&!p.indisponivel&&(!f||f(p)));
+    if(!tem("S"))return {item:"sapato versátil",cor:"nude ou preto",tecido:"couro",motivo:"para fechar qualquer look"};
+    if(!tem("L"))return {item:"bolsa estruturada média",cor:"caramelo ou preto",tecido:"couro",motivo:"acompanha o trabalho e o dia a dia"};
+    if(!tem("A",p=>H.subOf(p)==="Brincos"))return {item:"brinco de argola média",cor:"dourado ou prateado",tecido:"metal",motivo:"ilumina o rosto e combina com quase tudo"};
+    if(alvo>=4&&!ctx.todas.some(H.ehBlazer))return {item:"blazer de alfaiataria",cor:"preto, off-white ou caramelo",tecido:"alfaiataria leve",motivo:"para o trabalho e ocasiões formais"};
+    if(ctx.maxT!=null&&ctx.maxT<=12&&!tem("K",p=>!H.ehBlazer(p)))return {item:"casaco de frio",cor:"camel ou cinza",tecido:"lã",motivo:"para dias frios"};
+    return {item:"",cor:"",tecido:"",motivo:""};
+  }
   /* Lacuna simples: o que faltou para a ocasião */
   function lacuna(ctx,alvo,look){
+    if(H.fem&&H.fem())return lacunaF(ctx,alvo);
     const tem=c=>ctx.todas.some(p=>p.cat===c&&!p.indisponivel);
     const cats=new Set(look.pecas.map(c=>c[0]));
     if(!tem("S"))return {item:"sapato versátil",cor:"marrom ou preto",tecido:"couro",motivo:"para fechar qualquer look"};
@@ -162,7 +239,7 @@ const Regras=(()=>{
       fora.forEach(x=>ctx.manter.delete(x))}
     const alvo=Math.min(5,Math.max(1,alvoDe(c.ocasiao,c)+(crit?crit.delta:0)));
     const principal=umLook(ctx,alvo);
-    const ctx2={...ctx,evitar:new Set([...ctx.evitar,...principal.pecas.filter(x=>/^[CPB]/.test(x))]),manter:new Set([...ctx.manter].filter(x=>!principal.pecas.includes(x)||/^[ASK]/.test(x)))};
+    const ctx2={...ctx,evitar:new Set([...ctx.evitar,...principal.pecas.filter(x=>/^[CPBJV]/.test(x))]),manter:new Set([...ctx.manter].filter(x=>!principal.pecas.includes(x)||/^[ASK]/.test(x)))};
     const alternativa=umLook(ctx2,alvo);
     return {principal,alternativa,lacuna:lacuna(ctx,alvo,principal),correcoes:[],aprendizado:crit?crit.aprendizado:"",
       indisponiveis:crit?crit.indisponiveis:[],recusadas:crit?crit.recusadas:[],tipos_recusados:crit?crit.tipos:[]};
@@ -182,21 +259,22 @@ const Regras=(()=>{
       const trab=tipo!=="lazer";
       const clima=(c.climaDias||[])[i]||{};
       const bonus={};
-      c.pool.forEach(p=>{if(naMala.has(p.code)){if(["P","B","K","S","A"].includes(p.cat))bonus[p.code]=-3;if(p.cat==="C")bonus[p.code]=3*(usoCam[p.code]||0)}});
+      c.pool.forEach(p=>{if(naMala.has(p.code)){if(["P","B","J","K","S","A","L"].includes(p.cat))bonus[p.code]=-3;if(p.cat==="C"||p.cat==="V")bonus[p.code]=3*(usoCam[p.code]||0)}});
       const sapMala=c.pool.filter(p=>p.cat==="S"&&naMala.has(p.code));
       const temMarca=c.pool.some(p=>p.tribunal);
-      let disp=c.pool.filter(p=>!trab||!temMarca||p.tribunal||["Cintos","Relógios","Óculos"].includes(H.subOf(p)));
+      let disp=c.pool.filter(p=>!trab||!temMarca||p.tribunal||H.livreTrib(p));
       if(sapMala.length>=limSap)disp=disp.filter(p=>p.cat!=="S"||naMala.has(p.code));
+      if(c.pool.filter(p=>p.cat==="L"&&naMala.has(p.code)).length>=2)disp=disp.filter(p=>p.cat!=="L"||naMala.has(p.code));
       const temBlz=disp.some(H.ehBlazer),temGrav=disp.some(H.ehGravata);
       const ctx={disp,todas:c.pool,ocasiao:trab?"trabalho":(c.destino?"passeio em "+c.destino:"passeio"),trab,terno:tipo==="terno",
-        exigeBlz:trab&&!c.semBlz&&temBlz,semBlz:c.semBlz,exigeGrav:trab&&temGrav,maxT:clima.max??c.maxT??null,minT:clima.min??null,chuva:clima.chuva??null,sol:clima.sol??false,
+        exigeBlz:trab&&!c.semBlz&&temBlz&&!(H.fem&&H.fem()),semBlz:c.semBlz,exigeGrav:trab&&temGrav&&!(H.fem&&H.fem()),maxT:clima.max??c.maxT??null,minT:clima.min??null,chuva:clima.chuva??null,sol:clima.sol??false,
         visto:{},hoje:c.hoje,sugRecentes:new Set(),evitar:new Set(),manter:new Set(),bonus,rnd};
       const alvo=alvoDe(ctx.ocasiao,ctx);
       const l=umLook(ctx,alvo);
-      l.pecas.forEach(x=>{naMala.add(x);const p=H.byCode(x);if(p&&p.cat==="C")usoCam[x]=(usoCam[x]||0)+1});
+      l.pecas.forEach(x=>{naMala.add(x);const p=H.byCode(x);if(p&&(p.cat==="C"||p.cat==="V"))usoCam[x]=(usoCam[x]||0)+1});
       dias.push({titulo:"Dia "+(i+1)+" — "+(tipo==="terno"?"reunião ou evento":tipo==="trabalho"?"trabalho":"lazer"),tipo,pecas:l.pecas,porque:l.porque});
     }
-    const dicas=c.bag==="mao"||c.bag==="mao_mochila"?"Viaje com o blazer (ou casaco) e o sapato mais pesado no corpo para aliviar a mala.":c.bag==="mao_desp"?"Ternos e sapatos sociais na despachada, de preferência em porta-terno.":"Leve os ternos pendurados ou em porta-terno.";
+    const dicas=H.fem&&H.fem()?(c.bag==="mao"||c.bag==="mao_mochila"?"Viaje com o sapato mais pesado e o casaco no corpo; acessórios pequenos num nécessaire, para não embaraçar.":"Leve os acessórios num nécessaire com divisórias e os vestidos dobrados com papel de seda."):c.bag==="mao"||c.bag==="mao_mochila"?"Viaje com o blazer (ou casaco) e o sapato mais pesado no corpo para aliviar a mala.":c.bag==="mao_desp"?"Ternos e sapatos sociais na despachada, de preferência em porta-terno.":"Leve os ternos pendurados ou em porta-terno.";
     return {pecas:[...naMala],dias,dicas,faltas:""};
   }
   /* Rever os looks só com as peças da mala */

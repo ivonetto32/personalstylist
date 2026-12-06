@@ -4,7 +4,7 @@
 "use strict";
 const {chromium}=require("playwright");
 const http=require("http"),fs=require("fs"),path=require("path"),os=require("os");
-const {backup,backupEmPartes,png}=require("./dados-ficticios");
+const {backup,backupEmPartes,png,PECAS_F}=require("./dados-ficticios");
 const RAIZ=path.resolve(__dirname,"..");const PORTA=8766;const URL_APP=`http://127.0.0.1:${PORTA}/index.html`;
 const TIPOS={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json",".webmanifest":"application/manifest+json",".png":"image/png",".woff2":"font/woff2"};
 let swAlterado=null;/* para o teste de versão nova do service worker */
@@ -27,7 +27,7 @@ function previsaoSimulada(){const dias=[...Array(16)].map((_,i)=>hojeIso(i));con
     current:{time:hojeIso()+"T09:00",temperature_2m:clima.max-3,apparent_temperature:clima.max-3,relative_humidity_2m:60,wind_speed_10m:10,weather_code:clima.codigo}}}
 /* Anthropic simulada: fila de respostas programadas; guarda o que foi enviado */
 const CHAVE_TESTE="sk-ant-api03-"+"x".repeat(40);
-let filaIA=[];const enviados=[];
+let filaIA=[];const enviados=[];let pesquisaWeb=true;
 async function prepararRotas(ctx,externos){
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,async rt=>{const u=new URL(rt.request().url());
     if(u.hostname==="geocoding-api.open-meteo.com")return rt.fulfill({json:{results:[{name:"Cidade Exemplo",latitude:-25.4,longitude:-49.2,admin1:"Estado Exemplo",country:"Brasil",country_code:"BR"}]}});
@@ -37,12 +37,21 @@ async function prepararRotas(ctx,externos){
       if(h["anthropic-dangerous-direct-browser-access"]!=="true")return rt.fulfill({status:400,json:{error:{message:"cors"}}});
       if(u.pathname==="/v1/models")return rt.fulfill({json:{data:[{id:"modelo"}],has_more:false}});
       const corpo=JSON.parse(rt.request().postData()||"{}");enviados.push(corpo);
+      if(corpo.tools&&!pesquisaWeb)return rt.fulfill({status:400,json:{type:"error",error:{type:"invalid_request_error",message:"web search is not enabled for this organization"}}});
+      if(corpo.tools&&pesquisaWeb){const prox0=filaIA.shift();return rt.fulfill({json:{id:"msg_t",type:"message",role:"assistant",model:corpo.model,stop_reason:"end_turn",
+        content:[{type:"server_tool_use",id:"srv_1",name:"web_search",input:{query:"tendências"}},{type:"web_search_tool_result",tool_use_id:"srv_1",content:[{type:"web_search_result",url:"https://revista.exemplo/tendencias",title:"Tendências da estação"},{type:"web_search_result",url:"javascript:alert(1)",title:"x"}]},
+        {type:"text",text:"Pesquisei. "},{type:"text",text:JSON.stringify(prox0)}],usage:{input_tokens:1,output_tokens:1}}})}
       const prox=filaIA.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
       if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
       return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"end_turn",content:[{type:"text",text:typeof prox==="string"?prox:JSON.stringify(prox)}],usage:{input_tokens:1,output_tokens:1}}})}
     externos.push(u.href);return rt.abort()});
 }
-const esperaPronto=p=>p.waitForFunction(()=>typeof state!=="undefined"&&state.ready&&state.perfilLoaded!==undefined);
+/* Espera o app abrir; na primeira abertura, escolhe o tipo de guarda-roupa */
+async function esperaPronto(p,modo="masculino"){
+  await p.waitForFunction(()=>typeof state!=="undefined"&&state.ready&&state.perfilLoaded!==undefined);
+  const abriu=await p.waitForFunction(()=>document.querySelector("#modoDlg").open||state.pieces.length>0||(state.perfil&&state.perfil.modo),null,{timeout:3000}).then(()=>true,()=>false);
+  if(abriu&&await p.evaluate(()=>document.querySelector("#modoDlg").open)){await p.click(`#modoDlg [data-modo="${modo}"]`);await p.waitForFunction(m=>state.perfil&&state.perfil.modo===m,modo)}
+}
 async function restaurarArquivos(p,arqs){
   await p.click('nav button[data-tab="perfil"]');await p.setInputFiles("#bk-file",arqs);
   await p.waitForSelector("#bk-status button.btn:not(.ghost)",{timeout:10000});await p.click("#bk-status button.btn:not(.ghost)");
@@ -221,9 +230,16 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     r=await montar(p,{pedido:"passeio"});
     confere(await p.evaluate(()=>!window.__xss&&!document.querySelector('#lookOut img[src="x"]')),"IA: resposta exibida como texto (sem HTML)");
     /* tendências: prévia, nada grava sem Salvar */
-    filaIA=[{tendencias:"Alfaiataria leve e tons terrosos.",pecas:[{code:"P4",motivo:"lavagem datada"}]}];
+    /* cada lote só aceita peças dele: a resposta com P4 vale só no lote em que P4 está */
+    filaIA=[{tendencias:"Alfaiataria leve e tons terrosos.",datadas:"lavagem muito clara"},...Array(4).fill(0).map(()=>({pecas:[{code:"P4",motivo:"lavagem datada"}]}))];
+    const n0=enviados.length;
     await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
-    await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"));
+    await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
+    const envT=enviados.slice(n0);
+    confere(envT.length===5&&!!envT[0].tools&&envT[0].tools[0].type.startsWith("web_search"),"tendências: 1 pesquisa na web e 4 lotes de peças",String(envT.length));
+    confere(envT.slice(1).every(c=>c.messages[0].content.some(b=>b.type==="image"))&&envT[1].messages[0].content.filter(b=>b.type==="image").length===8,"tendências: peças revistas pelas fotos (8 por lote)");
+    const prevTxt=await p.textContent("#pf-tend-prev");
+    confere(/revista\.exemplo/.test(prevTxt)&&!/javascript:/.test(prevTxt),"tendências: fontes mostradas (só https, como texto)");
     confere(await p.evaluate(()=>!state.tendRev&&!(state.perfil.tendencias)),"tendências: prévia não grava sozinha");
     await p.click("#pf-tend-prev .btn:not(.ghost)");await p.waitForFunction(()=>state.tendRev&&state.tendRev.pecas.length===1);
     confere(await p.inputValue("#pf-tendencias")==="Alfaiataria leve e tons terrosos.","tendências: salvas com o toque");
@@ -242,6 +258,67 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     /* CSP: endereço fora da lista é bloqueado pelo navegador */
     const csp=await p.evaluate(async()=>{let v="";document.addEventListener("securitypolicyviolation",e=>{v=e.blockedURI},{once:true});try{await fetch("https://example.com/x")}catch{}await new Promise(r=>setTimeout(r,100));return v});
     confere(/example\.com/.test(csp),"CSP bloqueia endereço fora da lista",csp);
+    await ctx.close();
+
+    /* ---------- 4b. Modo feminino ---------- */
+    log.push("Modo feminino");
+    ctx=await nav.newContext({serviceWorkers:"block"});await prepararRotas(ctx,externos);p=await novaPagina(ctx);
+    await p.goto(URL_APP);await esperaPronto(p,"feminino");
+    confere(await p.evaluate(()=>state.perfil.modo==="feminino"&&fem()),"primeira abertura: escolha do guarda-roupa feminino");
+    await restaurarArquivos(p,[arquivo("guarda-roupas-backup-fem.json",backup({feminino:true}))]);await p.waitForFunction(n=>state.pieces.length===n,PECAS_F.length);
+    const opts=await p.evaluate(()=>[...document.querySelectorAll("#pd-cat option")].map(o=>o.value).join(""));
+    confere(/V/.test(opts)&&/J/.test(opts)&&/L/.test(opts),"categorias femininas na ficha (vestido, saia, bolsa)",opts);
+    await p.click('nav button[data-tab="pecas"]');
+    confere(/Vestidos/.test(await p.textContent("#catChips"))&&/Bolsas/.test(await p.textContent("#catChips")),"filtros com vestidos e bolsas");
+    const F=Object.fromEntries(PECAS_F.map(x=>[x[0],x]));
+    const TRABF=new Set(PECAS_F.filter(x=>x[6]).map(x=>x[0]));
+    const completoF=l=>{const c=new Set(cods(l).map(x=>x[0]));return c.has("S")&&(c.has("V")||(c.has("C")&&["P","J","B"].some(k=>c.has(k))))};
+    for(const ped of ["trabalho","passeio no parque","jantar com amigas"]){
+      r=await montar(p,{pedido:ped});
+      confere(completoF(r.principal)&&completoF(r.alternativa),ped+": look completo (vestido ou cima e baixo, e sapato)",cods(r.principal)+" / "+cods(r.alternativa));
+      confere(cods(r.principal).some(c=>c[0]==="L"),ped+": com bolsa",cods(r.principal).join());
+      confere(cods(r.alternativa).slice().sort().join()!==cods(r.principal).slice().sort().join()&&!(r.avisos||[]).some(x=>/alternativa veio/.test(x)),ped+": alternativa diferente do principal",cods(r.alternativa).join());
+      confere(cods(r.principal).filter(c=>c[0]==="A").length>=1,ped+": com acessórios",cods(r.principal).join());
+      confere(!(cods(r.principal).includes("A2")&&cods(r.principal).includes("A4")),ped+": maxibrinco e colar grande não vão juntos");
+      const mt=cods(r.principal).filter(c=>["A1","A2","A3","A5","A7"].includes(c)).length>0&&cods(r.principal).includes("A4");
+      confere(!mt,ped+": metais coerentes (dourado não vai com prateado)",cods(r.principal).join());
+      if(ped==="trabalho")confere(cods(r.principal).filter(c=>!/^[AL]/.test(c)).every(c=>TRABF.has(c)),"trabalho: só roupas e sapatos marcados (bolsa e acessórios livres)",cods(r.principal).join());
+    }
+    r=await montar(p,{pedido:"trabalho",evento:true});
+    const formMedia=l=>{const ps=cods(l).filter(c=>/^[CPJVKS]/.test(c)).map(c=>F[c][4]);return ps.reduce((a,b)=>a+b,0)/ps.length};
+    confere(formMedia(r.principal)>=3.5,"evento: look mais formal",cods(r.principal)+" média "+formMedia(r.principal).toFixed(1));
+    confere(/Dia de terno|reunião/i.test(await p.textContent("#lookOut"))||r.agenda.evento,"evento marcado vai para o contexto");
+    r=await montar(p,{pedido:"academia"});
+    confere(cods(r.principal).filter(c=>/^[CPBJVS]/.test(c)).every(c=>["C5","P3","S4"].includes(c))&&!cods(r.principal).some(c=>c[0]==="L"),"academia: peças de treino e sem bolsa",cods(r.principal).join());
+    /* Mala feminina por regras */
+    await p.click('nav button[data-tab="viagem"]');await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-dias","4");
+    await p.selectOption("#vg-tipo","lazer");await p.selectOption("#vg-bag","mao");await p.click("#vg-montar");
+    await p.waitForFunction(()=>state.viagem&&state.viagem.plano&&state.viagem.plano.length,null,{timeout:20000});
+    const vf=await p.evaluate(()=>state.viagem);
+    confere(vf.plano.length===4&&vf.plano.every(d=>completoF({pecas:d.pecas})),"mala feminina: um look completo por dia");
+    confere(vf.pecas.filter(c=>c[0]==="L").length>=1&&vf.pecas.filter(c=>c[0]==="L").length<=2,"mala feminina: 1 ou 2 bolsas",vf.pecas.join());
+    await p.evaluate(()=>apagarMala());await p.waitForFunction(()=>!state.viagem);
+    /* Com chave simulada: cadastro com categorias femininas, look e tendências sem pesquisa na web */
+    await p.evaluate(async k=>{await IA.salvar(k);renderIaInfo()},CHAVE_TESTE);await limparHistorico(p);
+    filaIA=[[{categoria:"V",nome:"Vestido chemise",cor:"azul",tecido:"viscose",estampa:"lisa",detalhe:"botões frontais",formalidade:3,estacao:"todas"},{categoria:"L",nome:"Bolsa de palha",cor:"bege",tecido:"palha",estampa:"lisa",detalhe:"alça curta",formalidade:2,estacao:"verão"}]];
+    let n1=enviados.length;
+    await p.click('nav button[data-tab="pecas"]');
+    await p.setInputFiles("#fileIn",[{name:"f1.png",mimeType:"image/png",buffer:png([40,80,200])},{name:"f2.png",mimeType:"image/png",buffer:png([220,200,150])}]);
+    await p.waitForFunction(n=>state.pieces.length===n,PECAS_F.length+2,{timeout:15000});
+    const novasF=await p.evaluate(()=>state.pieces.filter(x=>x.nome==="Vestido chemise"||x.nome==="Bolsa de palha").map(x=>x.code).sort().join());
+    confere(novasF==="L04,V03","cadastro com IA: vestido e bolsa com códigos femininos",novasF);
+    const txtCad=JSON.stringify(enviados[n1]);
+    confere(/J \(saia\)/.test(txtCad)&&/L \(bolsa/.test(txtCad)&&/guarda-roupa feminino/.test(txtCad),"cadastro: pedido com categorias femininas");
+    filaIA=[{...{principal:{pecas:["V1","S2","L1","A1","A3"],porque:"Vestido com cintura marcada; destaque no brinco."},alternativa:{pecas:["C1","J1","S2","L1","A1","A5"],porque:"Blusa para dentro da saia."}},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]}];
+    n1=enviados.length;r=await montar(p,{pedido:"trabalho"});
+    confere(enviados.length-n1===1&&cods(r.principal).slice().sort().join()==="A1,A3,L1,S2,V1","IA: vestido aceito como look completo (sem pedir de novo)",cods(r.principal).join());
+    const txtLook=JSON.stringify(enviados[n1]);
+    confere(/de uma mulher/.test(txtLook)&&/ACESSÓRIOS/.test(txtLook)&&!/gravata/i.test(txtLook)&&!/\bele\b/.test(JSON.parse(txtLook).messages[0].content.find(b=>b.type==="text").text),"IA: pedido no feminino, com regras de acessórios e sem gravata");
+    pesquisaWeb=false;filaIA=[{tendencias:"Tons terrosos e alfaiataria fluida.",datadas:"skinny jeans"},...Array(Math.ceil((PECAS_F.length+2)/8)).fill(0).map(()=>({pecas:[{code:"P2",motivo:"modelagem datada"}]}))];
+    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
+    confere(/pesquisa na web não está disponível/.test(await p.textContent("#pf-tend-prev")),"tendências sem pesquisa na web: avisa e segue");
+    pesquisaWeb=true;
     await ctx.close();
 
     /* ---------- 5. Backup em partes ---------- */
