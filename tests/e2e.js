@@ -271,10 +271,48 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(await p.evaluate(()=>!state.tendRev&&!(state.perfil.tendencias)),"tendências: prévia não grava sozinha");
     await p.click("#pf-tend-prev .btn:not(.ghost)");await p.waitForFunction(()=>state.tendRev&&state.tendRev.pecas.length===1);
     confere(await p.inputValue("#pf-tendencias")==="Alfaiataria leve e tons terrosos.","tendências: salvas com o toque");
+    /* Analisar por foto: fotos só na memória, sem metadados, rascunho editável, nada grava sem Salvar */
+    await p.click("#pf-corpo-btn");await p.waitForFunction(()=>document.querySelector("#corpoDlg").open);
+    await p.click("#corpo-analisar");
+    confere(/pelo menos uma foto/.test(await p.textContent("#corpo-erro")),"biotipo: pede ao menos uma foto");
+    await p.setInputFiles("#corpo-inteiro",[{name:"x.txt",mimeType:"text/plain",buffer:Buffer.from("teste")}]);
+    await p.waitForFunction(()=>/imagem/.test(document.querySelector("#corpo-inteiro-ok").textContent));
+    confere(await p.evaluate(()=>!corpoFotos.inteiro),"biotipo: recusa arquivo que não é imagem");
+    await p.setInputFiles("#corpo-inteiro",[{name:"corpo.png",mimeType:"image/png",buffer:png([120,90,80],600,1200)}]);
+    await p.setInputFiles("#corpo-rosto",[{name:"rosto.png",mimeType:"image/png",buffer:png([200,160,140],300,300)}]);
+    await p.waitForFunction(()=>corpoFotos.inteiro&&corpoFotos.rosto);
+    await p.click("#corpo-analisar");
+    confere(/concord/i.test(await p.textContent("#corpo-erro")),"biotipo: exige a concordância com o envio");
+    await p.check("#corpo-consente");
+    const nC=enviados.length;
+    filaIA=[{biotipo:'Retângulo <img src=x onerror="window.__xss2=1">; paletó cobrindo o quadril.',paleta:"Favorecem: azul-marinho, vinho; Neutros: cinza; Evitar perto do rosto: laranja",aviso:"Luz amarelada."}];
+    await p.click("#corpo-analisar");
+    await p.waitForFunction(()=>!document.querySelector("#pf-corpo-prev").classList.contains("hidden"),null,{timeout:20000});
+    const envC=enviados.slice(nC);const imgsC=envC.length?envC[0].messages[0].content.filter(b=>b.type==="image"):[];
+    confere(envC.length===1&&imgsC.length===2&&imgsC.every(b=>b.source.media_type==="image/jpeg"),"biotipo: uma consulta com as duas fotos, regravadas em JPEG (sem metadados)",String(envC.length));
+    confere(await p.evaluate(()=>!corpoFotos.inteiro&&!corpoFotos.rosto&&!document.querySelector("#corpoDlg").open),"biotipo: fotos descartadas depois do envio");
+    confere(await p.evaluate(async()=>{const s=await state.col.get();return !s.docs.some(d=>/corpo|rosto|biotipo/i.test(d.id))&&!state.perfil.biotipo&&!state.perfil.paleta}),"biotipo: rascunho não grava sozinho e nenhuma foto vai para o banco");
+    confere(await p.evaluate(()=>!window.__xss2&&!document.querySelector('#pf-corpo-prev img')),"biotipo: resposta exibida como texto");
+    confere(/Luz amarelada/.test(await p.textContent("#pf-corpo-prev")),"biotipo: mostra as limitações da análise");
+    await p.fill("#pf-corpo-pal-r","Favorecem: azul-marinho; Neutros: cinza; Evitar perto do rosto: laranja");
+    await p.click("#pf-corpo-prev .btn:not(.ghost)");await p.waitForFunction(()=>state.perfil.paleta&&state.perfil.biotipo);
+    confere(await p.inputValue("#pf-paleta")==="Favorecem: azul-marinho; Neutros: cinza; Evitar perto do rosto: laranja"&&/paletó cobrindo/.test(await p.inputValue("#pf-biotipo")),"biotipo: salvo com o toque, com a correção feita no rascunho");
+    confere(await p.evaluate(()=>state.perfil.tendencias==="Alfaiataria leve e tons terrosos."),"biotipo: salvar não apaga o resto do perfil");
+    filaIA=[lookIA(["C5","B1","S3"],["C8","P4","S3"])];const nL=enviados.length;
+    r=await montar(p,{pedido:"passeio"});
+    confere(enviados.slice(nL).some(c=>/Cartela de cores pessoal[^\n]*azul-marinho/.test(JSON.stringify(c.messages))&&/Biotipo e caimentos[^\n]*Retângulo/.test(JSON.stringify(c.messages))),"biotipo: biotipo e cores vão no pedido do look");
+    /* recusa da IA (foto sem pessoa adulta): avisa e não grava */
+    await p.click('nav button[data-tab="perfil"]');
+    await p.click("#pf-corpo-btn");await p.setInputFiles("#corpo-rosto",[{name:"r.png",mimeType:"image/png",buffer:png([10,10,10],200,200)}]);
+    await p.waitForFunction(()=>corpoFotos.rosto);await p.check("#corpo-consente");
+    filaIA=[{erro:"a foto não mostra uma pessoa."}];await p.click("#corpo-analisar");
+    await p.waitForFunction(()=>/não fez a análise/.test(document.querySelector("#pf-corpo-st").textContent),null,{timeout:20000});
+    confere(await p.evaluate(()=>/^Favorecem: azul-marinho;/.test(state.perfil.paleta)),"biotipo: recusa da IA avisa e mantém o que estava salvo");
     /* apagar chave */
     await p.click("#cfgBtn");await p.click("#cfg-key-apagar");await p.waitForTimeout(200);
     confere(!(await p.evaluate(()=>IA.ativa())),"Apagar chave desliga a IA");
     confere(await p.isDisabled("#pf-tend-btn"),"sem chave, Atualizar tendências fica desligado");
+    confere(await p.isDisabled("#pf-corpo-btn"),"sem chave, Analisar por foto fica desligado");
     await p.click("#cfgClose");
     /* Backup exportado não leva a chave nem o diagnóstico */
     await p.evaluate(()=>IA.salvar("sk-ant-api03-"+"x".repeat(40)));
