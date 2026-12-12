@@ -163,8 +163,7 @@ const IA=(()=>{
     if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroHttp(r.status,j)}
     return true;
   }
-  /* Mesma interface do "sample" do artifact, para mexer pouco no resto do app */
-  /* Fotos por chamada no cadastro: menos no Gemini gratuito, para responder rápido e caber no limite por minuto */
-  const sample={json,limits:async()=>({images:{maxCount:prov==="gemini"?3:5}})};
-  return {carregar,ativa,provedor,usar,salvar,apagar,testar,formatoOk,sample,texto,json,MODELOS,GEMINI};
+  /* Fotos por chamada: menos no Gemini gratuito, para responder rápido e caber no limite por minuto */
+  const fotosPorChamada=()=>prov==="gemini"?3:5;
+  return {carregar,ativa,provedor,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
 })();

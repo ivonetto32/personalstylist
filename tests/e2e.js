@@ -249,6 +249,19 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>/endireitada|precisou girar/.test(document.querySelector("#addStatus").textContent),null,{timeout:20000});
     confere(/1 foto\(s\) endireitada/.test(await p.textContent("#addStatus"))&&enviados.length-nE===Math.ceil(nFotos/5)&&enviados[nE].model==="claude-haiku-5-5","Endireitar as fotos: 1 foto girada, consultas no modelo rápido",await p.textContent("#addStatus"));
     confere(await p.evaluate(async id=>{const b=await createImageBitmap(await Dados.fotos.blob(id));return b.width===48&&b.height===64},alvoG),"Endireitar: foto girada 180° mantém as medidas");
+    /* Sem crédito: Endireitar para no primeiro lote, em vez de tentar lote por lote */
+    filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];const nS=enviados.length;
+    await p.evaluate(()=>{document.querySelector("#addStatus").textContent=""});await p.click("#selMenu summary");await p.click("#selGirar");
+    await p.waitForFunction(()=>/não foram conferidas|precisou girar|endireitada/.test(document.querySelector("#addStatus").textContent),null,{timeout:20000});
+    confere(nFotos>5&&enviados.length-nS===1&&/não foram conferidas/.test(await p.textContent("#addStatus")),"Endireitar sem crédito: para no primeiro lote",String(enviados.length-nS));
+    /* Girar na ficha da peça: a foto nova (deitada) substitui a antiga, que é apagada */
+    const codG=await p.evaluate(()=>state.pieces.find(x=>x.assetId).code),antesG=await p.evaluate(c=>state.pieces.find(x=>x.code===c).assetId,codG);
+    await p.evaluate(c=>openPeca(state.pieces.find(x=>x.code===c)),codG);await p.click("#pd-rot90");
+    await p.waitForFunction(([c,a])=>state.pieces.find(x=>x.code===c).assetId!==a&&document.querySelector("#pd-title").textContent===c,[codG,antesG],{timeout:10000}).catch(()=>{});
+    confere(await p.evaluate(async([c,a])=>{const x=state.pieces.find(q=>q.code===c);const b=await createImageBitmap(await Dados.fotos.blob(x.assetId));
+      for(let i=0;i<20&&await Dados.fotos.blob(a);i++)await new Promise(r=>setTimeout(r,100));
+      return x.assetId!==a&&b.width===64&&b.height===48&&!(await Dados.fotos.blob(a))},[codG,antesG]),"Girar na ficha: a foto fica deitada e a antiga é apagada");
+    await p.click("#pd-close");
     /* sem crédito → mensagem e regras */
     filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];
     r=await montar(p,{pedido:"passeio"});
@@ -418,18 +431,21 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nA,{timeout:15000});
     confere(/FAILED_PRECONDITION: User location is not supported/.test(await p.textContent("#addStatus")),"Gemini: o motivo exato do Google aparece na tela",await p.textContent("#addStatus"));
     /* Cadastro com o Gemini: IA que não responde não trava a tela (limite de tempo), e depois "Identificar com a IA" completa */
-    await p.evaluate(()=>{const o=IA.sample.json;window.__jsonOrig=o;IA.sample.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
+    await p.evaluate(()=>{const o=IA.json;window.__jsonOrig=o;IA.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
     filaGem=[{atraso:4000,resp:[]}];
     await p.click('nav button[data-tab="pecas"]');const nAntes=await p.evaluate(()=>state.pieces.length);
     await p.setInputFiles("#fileIn",[{name:"g1.png",mimeType:"image/png",buffer:png([10,120,60])}]);
     await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nAntes,{timeout:15000});
     confere(/demorou demais/.test(await p.textContent("#addStatus"))&&/Identificar com a IA/.test(await p.textContent("#addStatus")),"Gemini: IA sem resposta não trava o cadastro (peça salva em Outros, com aviso)",await p.textContent("#addStatus"));
-    await p.evaluate(()=>{IA.sample.json=window.__jsonOrig});
+    await p.evaluate(()=>{IA.json=window.__jsonOrig});
     const gC=enviadosGem.length;
     filaGem=[[{categoria:"J",nome:"Saia jeans",cor:"azul",tecido:"jeans",estampa:"lisa",detalhe:"botões frontais",formalidade:2,estacao:"todas"}]];
     await p.click("#selMenu summary");await p.click("#selIdent");
     await p.waitForFunction(()=>/identificada/.test(document.querySelector("#addStatus").textContent),null,{timeout:15000});
-    confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Saia jeans"&&x.cat==="J"&&/^J\d+/.test(x.code))),"Identificar com a IA: a peça sem dados vira saia, com código J");
+    /* A mensagem sai logo depois de gravar; a lista da tela chega em seguida (leitura do banco) */
+    const saia=()=>state.pieces.some(x=>x.nome==="Saia jeans"&&x.cat==="J"&&/^J\d+/.test(x.code));
+    await p.waitForFunction(saia,null,{timeout:5000}).catch(()=>{});
+    confere(await p.evaluate(saia),"Identificar com a IA: a peça sem dados vira saia, com código J");
     confere(enviadosGem[gC]&&enviadosGem[gC].corpo.generationConfig.thinkingConfig&&enviadosGem[gC].corpo.generationConfig.thinkingConfig.thinkingLevel==="low","Gemini: identificação com raciocínio leve (mais rápida)");
     const lookF={principal:{pecas:["V1","S2","L1","A1","A3"],porque:"Destaque no brinco."},alternativa:{pecas:["C1","J1","S2","L1","A1","A5"],porque:"Blusa para dentro."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]};
     filaGem=[{status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"quota",details:[{"@type":"type.googleapis.com/google.rpc.RetryInfo",retryDelay:"1s"}]}}},lookF];
