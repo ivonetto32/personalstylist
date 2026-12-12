@@ -17,6 +17,10 @@ Resultado: teste comparativo idêntico ao original.
 
 ## Para depois
 
-- O arquivo tem dois documentos um dentro do outro: começa com `<!doctype html><html><head>` e um estilo (fundo branco, letra 14px, `color-scheme: light`), e logo depois vem outro `<!doctype html><html lang="pt-BR">`. Ao final, `</body></html>` duas vezes. Tirar a casca de fora é técnico, mas pode mudar o tema escuro e as margens do celular: conferir na tela antes.
 - O aviso de assessor indisponível do Montar look diz "Recarregue a página"; os outros dois dizem "Recarregue o app" (texto: decisão de uso).
 - As mesmas melhorias que ficaram para depois no Personal Stylist (mensagens de erro da IA, JSON inválido, `catch{}` vazios), onde existirem aqui.
+
+## Feito depois
+
+- 12/12/2026: tirada a casca HTML duplicada (versão publicada `1797106576-23d5`). O arquivo começava com um documento de fora (`<!doctype html><html><head>`, com um estilo de fundo branco, letra 14px e `color-scheme: light`) e terminava com `</body></html>` a mais. O estilo do próprio app já define tudo isso; a única regra a mais escondia elementos com o atributo `hidden`, que o app não usa (ele usa a classe `.hidden`). Conferido: 20 fotos de tela (cada aba, tema claro e escuro, celular e computador) idênticas pixel a pixel antes e depois, e o teste comparativo (`tests/artifact-comparativo.js`) igual ao original.
+- Ao publicar o arquivo sem a casca, o servidor de artifacts a recoloca quando a versão anterior tinha esse estilo-base; para tirar de vez, é preciso editar a página publicada e apagar o primeiro bloco de estilo (edit_version).
