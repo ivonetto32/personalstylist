@@ -1129,13 +1129,12 @@ function extrairJson(t,chave){
 }
 /* Look completo: vestido (ou macacão), ou parte de cima com calça, saia, short ou bermuda; e sapato */
 function lookCompleto(cats){return cats.has("S")&&(cats.has("V")||(["C","K","O"].some(k=>cats.has(k))&&["P","B","J"].some(k=>cats.has(k))))}
-/* Mensagem de erro da IA (chave, limite, rede, crédito) e o botão de montar por regras quando a IA falha */
-const MSG_IA={cancelled:"Parado.",not_granted:"A chave da API foi recusada. Confira em Configurações.",rate_limited:"Muitas consultas seguidas. Espere um minuto e tente de novo.",
-  overloaded:"O serviço de IA está sobrecarregado agora. Tente daqui a pouco ou monte por regras.",sem_credito:"A conta da chave está sem crédito. Confira no Console da Anthropic.",
-  offline:"Sem conexão com a internet.",rede:"Não foi possível falar com o serviço de IA (sem conexão?).",refusal:"A IA recusou este pedido. Reformule ou monte por regras."};
-/* A mensagem do próprio erro (ex.: limite gratuito do Gemini) vale quando for mais específica */
-function msgErroIA(e,padrao){if(e&&e.code==="rate_limited"&&e.msg)return e.msg;if(e&&e.code==="not_granted"&&e.msg)return e.msg;
-  return (MSG_IA[e&&e.code]||padrao)+(e&&e.detalhe&&!MSG_IA[e.code]?" ("+e.detalhe+")":"")}
+/* Mensagem de erro da IA: os erros comuns (chave, limite, rede, crédito, demora, recusa) trazem o texto de js/ia.js,
+   o mesmo em todas as telas e em Configurações; os outros usam a mensagem da tela, com o detalhe técnico se houver */
+const COM_MSG_PROPRIA=["not_granted","rate_limited","overloaded","sem_credito","offline","rede","refusal","timeout"];
+function msgErroIA(e,padrao){const c=e&&e.code;if(c==="cancelled")return "Parado.";
+  if(COM_MSG_PROPRIA.includes(c)&&e.msg)return e.msg;
+  return padrao+(e&&e.detalhe?" ("+e.detalhe+")":"")}
 function botaoRegras(el,fn,mala){const b=document.createElement("button");b.type="button";b.className="btn sm";b.style.marginTop="8px";b.style.display="block";
   b.textContent=mala?"Montar a mala por regras, sem IA":"Montar por regras, sem IA";b.onclick=fn;el.append(b)}
 /* Pedido à IA em JSON. Se a resposta não vier em JSON puro, procura no texto um objeto com uma das chaves esperadas;

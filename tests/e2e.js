@@ -60,6 +60,9 @@ async function prepararRotas(ctx,externos){
         {type:"text",text:"Pesquisei. "},{type:"text",text:JSON.stringify(prox0)}],usage:{input_tokens:1,output_tokens:1}}})}
       const prox=filaIA.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
       if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
+      /* {rede:true}: conexão cai; {atraso:ms}: responde depois do limite de tempo do app */
+      if(prox.rede)return rt.abort("connectionfailed");
+      if(prox.atraso){await new Promise(r=>setTimeout(r,prox.atraso));try{await rt.fulfill({json:{}})}catch{}return}
       /* {cortada:"texto"}: resposta interrompida pelo limite de tamanho */
       if(typeof prox.cortada==="string")return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"max_tokens",content:[{type:"text",text:prox.cortada}],usage:{input_tokens:1,output_tokens:1}}});
       return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"end_turn",content:[{type:"text",text:typeof prox==="string"?prox:JSON.stringify(prox)}],usage:{input_tokens:1,output_tokens:1}}})}
@@ -281,12 +284,20 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(/sem cr[eé]dito/i.test(await p.textContent("#lookStatus")),"IA: sem crédito avisa");
     /* Resposta que não é JSON: aviso de formato com o texto que veio; resposta cortada pelo tamanho: aviso próprio */
     const malaIA=async resp=>{filaIA=[resp];await p.evaluate(()=>{$("#vg-dest").value="Cidade Exemplo";$("#vg-dias").value="2";$("#vg-temp").value="24";$("#vg-ida").value="";$("#vg-status").textContent="";$("#vg-montar").click()});
-      await p.waitForFunction(()=>/formato|cortada|Não foi possível/.test(document.querySelector("#vg-status").textContent),null,{timeout:15000}).catch(()=>{});
+      await p.waitForFunction(()=>/formato|cortada|Não foi possível|Espere|demorou/.test(document.querySelector("#vg-status").textContent),null,{timeout:15000}).catch(()=>{});
       return {txt:await p.textContent("#vg-status"),ver:await p.evaluate(()=>!!document.querySelector("#vg-status details")&&document.querySelector("#vg-status details").textContent)}};
     let rj=await malaIA("Desculpe, não consigo montar a mala agora.");
     confere(/formato/.test(rj.txt)&&/Ver o que o assessor respondeu/.test(rj.ver||"")&&/Desculpe/.test(rj.ver||""),"IA: resposta fora do formato avisa e mostra o que veio",rj.txt);
     rj=await malaIA({cortada:'{"pecas":["C1","P1"],"dias":[{"titulo":"Dia 1","pecas":["C1"'});
     confere(/longa demais e foi cortada/.test(rj.txt),"IA: resposta cortada pelo tamanho tem aviso próprio",rj.txt);
+    /* Mensagens de erro: o mesmo texto em todas as telas */
+    rj=await malaIA({status:429,json:{type:"error",error:{type:"rate_limit_error",message:"rate"}}});
+    confere(/^Muitas consultas seguidas\. Espere um minuto e tente de novo\./.test(rj.txt),"IA: limite de consultas",rj.txt);
+    rj=await malaIA({rede:true});
+    confere(/^Não foi possível falar com o serviço de IA\. Confira a internet\./.test(rj.txt),"IA: sem conexão com o serviço",rj.txt);
+    await p.evaluate(()=>{const o=IA.json;window.__jsonOrigC=o;IA.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
+    rj=await malaIA({atraso:4000});await p.evaluate(()=>{IA.json=window.__jsonOrigC});
+    confere(/^A IA demorou demais para responder\. Tente de novo ou monte por regras\./.test(rj.txt),"IA: demora demais",rj.txt);
     /* XSS: texto da IA aparece como texto */
     filaIA=[{...lookIA(["C5","B1","S3"],["C8","P4","S3"]),principal:{pecas:["C5","B1","S3"],porque:'<img src=x onerror="window.__xss=1">Use solto.'}}];
     r=await montar(p,{pedido:"passeio"});
