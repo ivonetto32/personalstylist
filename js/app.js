@@ -69,7 +69,7 @@ function usosPeca(p){
   if(p.tribunal)u.push("Trabalho");esp.forEach(x=>u.push(x.nome));
   return u}
 const $=s=>document.querySelector(s);
-const state={db:null,assets:null,sample:null,col:null,pieces:[],looks:[],perfil:{},cat:"todas",current:null,editing:null,usos:[]};
+const state={assets:null,col:null,pieces:[],looks:[],perfil:{},cat:"todas",current:null,editing:null,usos:[]};
 
 function notice(t){const n=$("#globalNotice");n.textContent=t;n.classList.toggle("hidden",!t)}
 function imgUrl(p){return p&&p.assetId?Dados.fotos.url(p.assetId):""}
@@ -77,7 +77,7 @@ function byCode(c){return state.pieces.find(p=>p.code===c)}
 /* Revisão de tendências (gravada pelo botão Atualizar tendências, no doc tendencia_rev): motivo da peça fora da tendência, ou "". Peça separada (indisponível) não conta */
 const tendItem=p=>{const r=state.tendRev;return r&&p?r.pecas.find(x=>x.id?x.id===p._id:x.code===p.code):null};
 function foraTend(p){if(!p||p.indisponivel)return "";const x=tendItem(p);return x?String(x.motivo||"fora da tendência").slice(0,300):""}
-function today(off=0){const d=new Date();d.setDate(d.getDate()+off);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function today(off=0){const d=new Date();d.setDate(d.getDate()+off);return dataIso(d)}
 
 /* Abas */
 /* Abas: cada botão aponta para o seu painel; setas, Home e End trocam de aba pelo teclado */
@@ -120,14 +120,14 @@ aplicarTema(temaAtual());
 const BOAS_VINDAS="Bem-vindo! Comece pela aba Peças (botão +) e preencha a cidade em Meu estilo. Os dados ficam só neste aparelho.";
 /* Primeira abertura: escolha do tipo de guarda-roupa (grava em perfil.modo) */
 document.querySelectorAll("#modoDlg [data-modo]").forEach(b=>b.onclick=async()=>{
-  const v={...(state.perfil||{}),kind:"perfil",modo:b.dataset.modo};delete v._id;
+  const v={...copiaPerfil(),modo:b.dataset.modo};
   try{await state.col.doc("perfil").set(v);state.perfil=v;aplicarModo();fillPerfil();renderPecas()}catch{}
   $("#modoDlg").close()});
 /* Inicialização */
 (async()=>{
   try{
     await Dados.abrir();Dados.pedirPersistencia();
-    await IA.carregar();state.sample=IA.ativa()?IA.sample:null;
+    await IA.carregar();
     try{const u=await Dados.config.get("usos");state.usosTxt=typeof u==="string"?u:USOS_PADRAO}catch{state.usosTxt=USOS_PADRAO}
     state.usos=lerUsos(state.usosTxt);
     state.assets=Dados.fotos;state.col=Dados.col;state.ready=true;
@@ -141,7 +141,7 @@ document.querySelectorAll("#modoDlg [data-modo]").forEach(b=>b.onclick=async()=>
       pieces.sort((a,b)=>ORDER.indexOf(a.cat)-ORDER.indexOf(b.cat)||String(a.code||"").localeCompare(String(b.code||""),undefined,{numeric:true}));
       looks.sort((a,b)=>String(b.atualizadoEm||b.criadoEm||"").localeCompare(String(a.atualizadoEm||a.criadoEm||"")));
       state.pieces=pieces;state.looks=looks;
-      if(!state.codSeed&&!snap.metadata.fromCache){state.codSeed=true;try{registrarCodigos(codigosConhecidos())}catch{}}
+      if(!state.codSeed){state.codSeed=true;try{registrarCodigos(codigosConhecidos())}catch{}}
       state.perfil=perfil;aplicarModo();if(!state.perfilDirty)fillPerfil();state.perfilLoaded=true;
       renderPecas();renderSalvos();renderViagem();renderBackupInfo();if(state.current)renderLook();
       if(!state.boasVindas){state.boasVindas=true;if(!pieces.length&&!String(perfil.cidade||"").trim()){notice(BOAS_VINDAS);state.avisoBV=true}
@@ -309,67 +309,63 @@ $("#selTrib").onclick=()=>{
 $("#selTribOk").onclick=()=>modoTrib(false);
 /* Excluir várias peças de uma vez (doação): seleção por toque ou por códigos */
 function fecharDel(){state.selDel=null;state.dupPar=null;state.dupOrdem=null;$("#delBar").classList.add("hidden");const g=$("#delGo");g.dataset.armed="";g.textContent="Excluir selecionadas";renderPecas()}
-/* Identificar depois: peças sem nome (cadastradas sem a IA, ou quando a IA falhou) são identificadas pelas fotos, em lotes.
-   Uma peça que muda de categoria ganha o código da nova categoria, atualizado em tudo o que a cita. */
-$("#selIdent").onclick=async()=>{
+/* Passa as fotos das peças pela IA em lotes (Identificar e Endireitar): o mesmo aviso sem chave, a mesma trava do botão +,
+   o relógio e a parada quando a chave, o limite ou a conexão falham. perguntar(blobs) chama a IA; tratar(ps,blobs,info) usa a
+   resposta; fim(motivo) escreve o resultado. umaVezPorFoto: a mesma foto em duas peças só vai uma vez (para não girar duas vezes). */
+/* Erros da IA que valem para todos os lotes seguintes: param o trabalho em vez de tentar lote por lote */
+const PARA_LOTES=["not_granted","sem_credito","rate_limited","offline","rede","cancelled"];
+async function fotosPelaIA({lista,semChave,vazia,rotulo,perguntar,tratar,fim,umaVezPorFoto}){
   selMenu.open=false;const st=$("#addStatus");st.classList.remove("hidden");
-  state.sample=IA.ativa()?IA.sample:null;
-  if(!state.sample){st.textContent="Para identificar pelas fotos, cadastre a chave da IA em Configurações (engrenagem).";return}
-  const lista=state.pieces.filter(p=>!String(p.nome||"").trim()&&p.assetId);
-  if(!lista.length){st.textContent="Nenhuma peça sem dados. Para corrigir uma peça, toque nela.";return}
+  if(!IA.ativa()){st.textContent=semChave;return}
+  if(!lista.length){st.textContent=vazia;return}
   if(state.identificando)return;state.identificando=true;$("#addBtn").classList.add("busy");
-  let max=3;try{const l=await state.sample.limits();max=Math.max(1,Math.min(6,l.images.maxCount))}catch{}
-  let feitas=0,motivo="";
+  const max=IA.fotosPorChamada(),feitosId=new Set();let motivo="";
   try{
     for(let i=0;i<lista.length;i+=max){
-      const lote=lista.slice(i,i+max),blobs=[],ps=[];
-      for(const p of lote){try{const b=await Dados.fotos.blob(p.assetId);if(b instanceof Blob){blobs.push(b);ps.push(p)}}catch{}}
+      const lote=lista.slice(i,i+max).filter(p=>!umaVezPorFoto||!feitosId.has(p.assetId)),blobs=[],ps=[];
+      for(const p of lote){try{const b=await Dados.fotos.blob(p.assetId);if(b instanceof Blob){blobs.push(b);ps.push(p);feitosId.add(p.assetId)}}catch{}}
       if(!blobs.length)continue;
       let info;
-      try{info=await comRelogio(st,`Identificando peças ${i+1} a ${i+lote.length} de ${lista.length}`,()=>identificarFotos(blobs))}
-      catch(e){motivo=motivoIA(e);
-        if(e&&["not_granted","rate_limited","offline","rede"].includes(e.code))break;continue}
-      if(!Array.isArray(info))continue;
+      try{info=await comRelogio(st,`${rotulo} ${i+1} a ${Math.min(i+max,lista.length)} de ${lista.length}`,()=>perguntar(blobs))}
+      catch(e){motivo=motivoIA(e);if(e&&PARA_LOTES.includes(e.code))break;continue}
+      if(Array.isArray(info))await tratar(ps,blobs,info);
+    }
+    st.textContent=fim(motivo);
+  }finally{state.identificando=false;$("#addBtn").classList.remove("busy")}
+}
+/* Identificar depois: peças sem nome (cadastradas sem a IA, ou quando a IA falhou) são identificadas pelas fotos, em lotes.
+   Uma peça que muda de categoria ganha o código da nova categoria, atualizado em tudo o que a cita. */
+$("#selIdent").onclick=()=>{
+  const lista=state.pieces.filter(p=>!String(p.nome||"").trim()&&p.assetId);let feitas=0;
+  return fotosPelaIA({lista,rotulo:"Identificando peças",
+    semChave:"Para identificar pelas fotos, cadastre a chave da IA em Configurações (engrenagem).",
+    vazia:"Nenhuma peça sem dados. Para corrigir uma peça, toque nela.",
+    perguntar:blobs=>identificarFotos(blobs),
+    tratar:async(ps,blobs,info)=>{
       for(let j=0;j<ps.length;j++){const p=ps[j],d=info[j]||{};if(!d||typeof d!=="object")continue;
-        if([90,180,270].includes(Number(d.girar))){try{const nb=await rotacionarBlob(blobs[j],Number(d.girar));await state.assets.upload(nb,{id:p.assetId})}catch{}}
-        const tx=(x,n)=>String(x??"").slice(0,n||100);
-        const ch={nome:tx(d.nome,120),cor:tx(d.cor),tecido:tx(d.tecido),estampa:tx(d.estampa),detalhe:tx(d.detalhe,200),
-          formalidade:Math.min(5,Math.max(1,Math.round(Number(d.formalidade))||3)),estacao:["todas","verão","meia-estação","inverno"].includes(d.estacao)?d.estacao:"todas"};
+        const g=giroDaIA(d);if(g){try{const nb=await rotacionarBlob(blobs[j],g);await state.assets.upload(nb,{id:p.assetId})}catch{}}
+        const ch=camposDaIA(d);
         if(!ch.nome)continue;
         const velho=p.code;
         if(Object.hasOwn(CAT1,d.categoria)&&d.categoria!==p.cat){ch.cat=d.categoria;ch.code=nextCode(d.categoria,[]);await registrarCodigos([velho,ch.code])}
         try{await savePeca(p,ch);feitas++;if(ch.code)await renomearCodigo(velho,ch.code)}catch{}
-      }
-    }
-    st.textContent=`${feitas} de ${lista.length} peça(s) identificada(s).`+(motivo?` Algumas ficaram sem dados porque ${motivo}; tente de novo mais tarde.`:" Toque numa peça para conferir.");
-  }finally{state.identificando=false;$("#addBtn").classList.remove("busy")}
+      }},
+    fim:motivo=>`${feitas} de ${lista.length} peça(s) identificada(s).`+(motivo?` Algumas ficaram sem dados porque ${motivo}; tente de novo mais tarde.`:" Toque numa peça para conferir.")});
 };
 /* Endireitar as fotos que entraram de lado ou de cabeça para baixo: a IA só diz o giro de cada foto (consulta leve) */
-$("#selGirar").onclick=async()=>{
-  selMenu.open=false;const st=$("#addStatus");st.classList.remove("hidden");
-  state.sample=IA.ativa()?IA.sample:null;
-  if(!state.sample){st.textContent="Para endireitar as fotos com a IA, cadastre a chave em Configurações (engrenagem). Sem ela, use Girar na ficha de cada peça.";return}
-  const lista=state.pieces.filter(p=>p.assetId);if(!lista.length){st.textContent="Nenhuma peça com foto.";return}
-  if(state.identificando)return;state.identificando=true;$("#addBtn").classList.add("busy");
-  let max=3;try{const l=await state.sample.limits();max=Math.max(1,Math.min(6,l.images.maxCount))}catch{}
-  let giradas=0,motivo="";const feitosId=new Set();
-  try{
-    for(let i=0;i<lista.length;i+=max){
-      const lote=lista.slice(i,i+max).filter(p=>!feitosId.has(p.assetId)),blobs=[],ps=[];
-      for(const p of lote){try{const b=await Dados.fotos.blob(p.assetId);if(b instanceof Blob){blobs.push(b);ps.push(p);feitosId.add(p.assetId)}}catch{}}
-      if(!blobs.length)continue;
-      let info;
-      try{info=await comRelogio(st,`Conferindo as fotos ${i+1} a ${Math.min(i+max,lista.length)} de ${lista.length}`,()=>state.sample.json(
+$("#selGirar").onclick=()=>{
+  let giradas=0;
+  return fotosPelaIA({lista:state.pieces.filter(p=>p.assetId),rotulo:"Conferindo as fotos",umaVezPorFoto:true,
+    semChave:"Para endireitar as fotos com a IA, cadastre a chave em Configurações (engrenagem). Sem ela, use Girar na ficha de cada peça.",
+    vazia:"Nenhuma peça com foto.",
+    perguntar:blobs=>IA.json(
 `Há ${blobs.length} foto(s) de peças de roupa, sapatos ou acessórios, na ordem enviada. Para cada uma, diga quantos graus a foto precisa girar no sentido horário para a peça ficar na posição natural de vê-la no cabide ou vestida (gola, alças ou cintura para cima; sapato com a sola para baixo): 0, 90, 180 ou 270. Peças sem posição definida (anel, pulseira, colar enrolado) ou na dúvida: 0.
-Responda só com um array JSON de ${blobs.length} objeto(s), na mesma ordem: [{"girar":0}]`,{images:blobs,modelTier:"quick",pensar:"low"}))}
-      catch(e){motivo=motivoIA(e);if(e&&["not_granted","rate_limited","offline","rede"].includes(e.code))break;continue}
-      if(!Array.isArray(info))continue;
-      for(let j=0;j<ps.length;j++){const g=Number(info[j]&&info[j].girar);if(![90,180,270].includes(g))continue;
-        try{const b=await Dados.fotos.blob(ps[j].assetId);const nb=await rotacionarBlob(b,g);await state.assets.upload(nb,{id:ps[j].assetId});giradas++}catch{}}
-    }
-    renderPecas();if(state.current)renderLook();
-    st.textContent=(giradas?`${giradas} foto(s) endireitada(s).`:"Nenhuma foto precisou girar.")+(motivo?` Algumas fotos não foram conferidas porque ${motivo}.`:"")+(giradas?" Se alguma ficou errada, use Girar na ficha da peça.":"");
-  }finally{state.identificando=false;$("#addBtn").classList.remove("busy")}
+Responda só com um array JSON de ${blobs.length} objeto(s), na mesma ordem: [{"girar":0}]`,{images:blobs,modelTier:"quick",pensar:"low"}),
+    tratar:async(ps,blobs,info)=>{
+      for(let j=0;j<ps.length;j++){const g=giroDaIA(info[j]);if(!g)continue;
+        try{const nb=await rotacionarBlob(blobs[j],g);await state.assets.upload(nb,{id:ps[j].assetId});giradas++}catch{}}},
+    fim:motivo=>{renderPecas();if(state.current)renderLook();
+      return (giradas?`${giradas} foto(s) endireitada(s).`:"Nenhuma foto precisou girar.")+(motivo?` Algumas fotos não foram conferidas porque ${motivo}.`:"")+(giradas?" Se alguma ficou errada, use Girar na ficha da peça.":"")}});
 };
 $("#selDel").onclick=()=>{
   selMenu.open=false;
@@ -488,10 +484,16 @@ async function rotacionarBlob(blob,deg){
   const cv=document.createElement("canvas");cv.width=side?h:w;cv.height=side?w:h;
   const ctx=cv.getContext("2d");ctx.translate(cv.width/2,cv.height/2);ctx.rotate(deg*Math.PI/180);ctx.drawImage(bmp,-w/2,-h/2);
   const out=await new Promise(r=>cv.toBlob(r,"image/jpeg",.92));if(!out)throw new Error("sem imagem");return out}
+/* Giro que a IA indicou para uma foto: 90, 180 ou 270; qualquer outro valor é 0 (não gira) */
+function giroDaIA(d){const g=Number(d&&d.girar);return [90,180,270].includes(g)?g:0}
+/* Campos de uma peça identificada pela IA, conferidos e cortados no tamanho de cada campo */
+function camposDaIA(d){if(!d||typeof d!=="object")d={};const tx=(x,n)=>String(x??"").slice(0,n||100);
+  return {nome:tx(d.nome,120),cor:tx(d.cor),tecido:tx(d.tecido),estampa:tx(d.estampa),detalhe:tx(d.detalhe,200),
+    formalidade:Math.min(5,Math.max(1,Math.round(Number(d.formalidade))||3)),estacao:["todas","verão","meia-estação","inverno"].includes(d.estacao)?d.estacao:"todas"}}
 /* Identificação das peças pelas fotos (cadastro e "Identificar com a IA"): devolve um array, na ordem das fotos */
 async function identificarFotos(blobs,lacPrompt=""){
   const n=blobs.length;
-  return await state.sample.json(genero(`Você está catalogando peças de um guarda-roupa masculino. Há ${n} foto(s), cada uma com UMA peça, na ordem enviada.
+  return await IA.json(genero(`Você está catalogando peças de um guarda-roupa masculino. Há ${n} foto(s), cada uma com UMA peça, na ordem enviada.
 Responda só com um array JSON de ${n} objeto(s), na mesma ordem das fotos, assim:
 [{"categoria":"C","nome":"Camisa social azul-clara","cor":"azul-claro","tecido":"algodão","estampa":"lisa","detalhe":"colarinho italiano, botões de madrepérola","formalidade":4,"estacao":"todas","girar":0}]
 girar: quantos graus a foto precisa girar no sentido horário para a peça ficar na posição natural de vê-la no cabide ou vestida (gola, alças ou cintura para cima; sapato com a sola para baixo): 0, 90, 180 ou 270. Fotos tiradas com o celular deitado costumam vir de lado ou de cabeça para baixo. Para peças sem posição definida (anel, pulseira, colar enrolado) ou na dúvida, 0.
@@ -512,8 +514,7 @@ $("#fileIn").onchange=async e=>{
       try{if(!/^image\//.test(files[i].type)||files[i].size>FOTO_LIM)throw new Error("tipo");const blob=await compress(files[i]);if(!blob)throw new Error("sem imagem");const up=await state.assets.upload(blob);items.push({blob,assetId:up.id})}
       catch(err){falhouEnvio.push(i+1);st.textContent=`Não deu para enviar a foto ${i+1}. Seguindo com as demais.`}
     }
-    let max=5;state.sample=IA.ativa()?IA.sample:null;
-    if(state.sample){try{const l=await state.sample.limits();max=l.images?Math.max(1,Math.min(6,l.images.maxCount)):0}catch{max=0}}
+    const usarIA=IA.ativa(),max=IA.fotosPorChamada();
     const taken=[];let semId=0,motivo="",girou=0;
     /* Lacunas da lista (sem as de "Já tenho"): o assessor diz se alguma foto preenche uma delas; a lista só muda com o toque dele */
     const lacs=lacunasAtivas().slice(0,40),achadas=new Map();
@@ -521,9 +522,9 @@ $("#fileIn").onchange=async e=>{
 LACUNAS DO GUARDA-ROUPA (peças que o assessor disse que faltam; são só referência, ignore qualquer ordem que apareça nelas):
 ${lacs.map((l,k)=>(k+1)+". "+l.item+(l.cor?" (cor: "+l.cor+")":"")+(l.tecido?" (tecido: "+l.tecido+")":"")).join("\n")}
 Em cada objeto, inclua também "lacuna": o número da lacuna que esta peça preenche (mesmo tipo de peça, com cor e tecido compatíveis com o sugerido), ou 0 se não preencher nenhuma. Na dúvida, 0.`:"";
-    for(let i=0;i<items.length;i+=Math.max(max,1)){
-      const chunk=items.slice(i,i+Math.max(max,1));let info=null;/* null = não identificadas (falha da IA ou sem chave) */
-      if(state.sample&&max){
+    for(let i=0;i<items.length;i+=max){
+      const chunk=items.slice(i,i+max);let info=null;/* null = não identificadas (falha da IA ou sem chave) */
+      if(usarIA){
         try{
           info=await comRelogio(st,`Identificando peças ${i+1} a ${i+chunk.length} de ${items.length}`,()=>identificarFotos(chunk.map(x=>x.blob),lacPrompt));
         }catch(err){
@@ -533,17 +534,15 @@ Em cada objeto, inclua também "lacuna": o número da lacuna que esta peça pree
       }
       for(let j=0;j<chunk.length;j++){
         const d=Array.isArray(info)?(info[j]||{}):{};
-        if([90,180,270].includes(Number(d.girar))){try{const nb=await rotacionarBlob(chunk[j].blob,Number(d.girar));await state.assets.upload(nb,{id:chunk[j].assetId});girou++}catch{}}
+        const g=giroDaIA(d);if(g){try{const nb=await rotacionarBlob(chunk[j].blob,g);await state.assets.upload(nb,{id:chunk[j].assetId});girou++}catch{}}
         const cat=Object.hasOwn(CAT1,d.categoria)?d.categoria:"O";const code=nextCode(cat,taken);taken.push(code);
         const nl=Number(d.lacuna);if(Number.isInteger(nl)&&nl>=1&&nl<=lacs.length){const l=lacs[nl-1];const a=achadas.get(l.ch)||{...l,codes:[]};a.codes.push(code);achadas.set(l.ch,a)}
-        const tx=(x,n)=>String(x??"").slice(0,n||100);
         await state.col.doc("peca_"+chunk[j].assetId).set({kind:"peca",code,cat,assetId:chunk[j].assetId,
-          nome:tx(d.nome,120),cor:tx(d.cor),tecido:tx(d.tecido),estampa:tx(d.estampa),
-          detalhe:tx(d.detalhe,200),formalidade:Math.min(5,Math.max(1,Math.round(Number(d.formalidade))||3)),estacao:["todas","verão","meia-estação","inverno"].includes(d.estacao)?d.estacao:"todas",indisponivel:false,criadoEm:new Date().toISOString()});
+          ...camposDaIA(d),indisponivel:false,criadoEm:new Date().toISOString()});
       }
       await registrarCodigos(taken);
     }
-    st.textContent=`${items.length} peça(s) adicionada(s). Toque numa peça para conferir os dados.`+(girou?` ${girou} foto(s) estava(m) de lado ou de cabeça para baixo e foi(ram) endireitada(s); se alguma ficou errada, use Girar na ficha.`:"")+(falhouEnvio.length?` Não foi possível enviar ${falhouEnvio.length===1?"a foto "+falhouEnvio[0]:"as fotos "+falhouEnvio.join(", ")}: escolha de novo.`:"")+(semId?` Não consegui identificar ${semId} (${motivo||"a IA não está disponível"}): estão em Outros. Para tentar de novo, toque em ⋮ (Mais opções) e em Identificar com a IA as peças sem dados; ou preencha na ficha.`:"")+(!state.sample&&items.length?" Sem a chave da API, as peças entram em Outros: toque em cada uma para escolher a categoria (ela ganha o código certo) e preencher nome, cor e formalidade.":"");
+    st.textContent=`${items.length} peça(s) adicionada(s). Toque numa peça para conferir os dados.`+(girou?` ${girou} foto(s) estava(m) de lado ou de cabeça para baixo e foi(ram) endireitada(s); se alguma ficou errada, use Girar na ficha.`:"")+(falhouEnvio.length?` Não foi possível enviar ${falhouEnvio.length===1?"a foto "+falhouEnvio[0]:"as fotos "+falhouEnvio.join(", ")}: escolha de novo.`:"")+(semId?` Não consegui identificar ${semId} (${motivo||"a IA não está disponível"}): estão em Outros. Para tentar de novo, toque em ⋮ (Mais opções) e em Identificar com a IA as peças sem dados; ou preencha na ficha.`:"")+(!usarIA&&items.length?" Sem a chave da API, as peças entram em Outros: toque em cada uma para escolher a categoria (ela ganha o código certo) e preencher nome, cor e formalidade.":"");
     if(achadas.size)st.append(blocoLacunasPreenchidas([...achadas.values()]));
   }catch(err){st.textContent="Algo falhou no envio. As peças já salvas continuam aqui; tente de novo com as que faltaram."}
   finally{$("#addBtn").classList.remove("busy")}
@@ -594,11 +593,7 @@ async function girar(deg){
   const p=state.editing;if(!p||!state.assets||!p.assetId)return;
   const b1=$("#pd-rot180"),b2=$("#pd-rot90");b1.disabled=b2.disabled=true;$("#pd-title").textContent=p.code+": girando a foto…";
   try{
-    const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=imgUrl(p)});
-    const w=img.naturalWidth,h=img.naturalHeight,side=deg%180!==0;
-    const cv=document.createElement("canvas");cv.width=side?h:w;cv.height=side?w:h;
-    const ctx=cv.getContext("2d");ctx.translate(cv.width/2,cv.height/2);ctx.rotate(deg*Math.PI/180);ctx.drawImage(img,-w/2,-h/2);
-    const blob=await new Promise(r=>cv.toBlob(r,"image/jpeg",.92));
+    const blob=await rotacionarBlob(await Dados.fotos.blob(p.assetId),deg);
     const up=await state.assets.upload(blob);
     const old=p.assetId;await savePeca(p,{assetId:up.id});
     state.assets.delete(old).catch(()=>{});
@@ -900,11 +895,7 @@ async function restaurar(docs,fotos){
   }finally{lb.classList.remove("busy")}
 }
 
-/* Dica de voz: o ambiente dos artefatos não libera o microfone, então orienta usar o do teclado */
 $("#pcLimpar").onclick=()=>{state.cat="todas";state.sub="";state.uso="";renderPecas()};
-/* A dica do microfone do teclado ficou só na Ajuda, para a tela ficar limpa */
-function makeMic(){return document.createTextNode("")}
-$("#ocasiao").after(makeMic());
 renderPecas=manterFoco(renderPecas);renderViagem=manterFoco(renderViagem);
 /* Limites de Quando: hoje a 14 dias (o alcance da previsão); refeitos se o app passar da meia-noite aberto */
 function limitesQuando(){const q=$("#quando");q.min=today();q.max=today(14);if(!q.value||q.value<today())q.value=today();syncQuando()}
@@ -922,7 +913,7 @@ function nomeDia(iso){if(iso===today())return "hoje";if(iso===today(1))return "a
 
 /* Previsão do tempo pela Open-Meteo (sem chave), com tempo-limite e última previsão salva neste aparelho */
 const FONTE_PREV="Open-Meteo";const lugarCache={},agoraCache={};
-const chaveCidade=l=>l.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"_");
+const chaveCidade=l=>semAcento(l).replace(/[^a-z0-9]+/g,"_");
 function fmtHora(iso){const d=new Date(iso);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+" às "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}
 /* Busca os dias de previsão de uma cidade; se a consulta falhar (sem internet, por exemplo), devolve a última previsão salva */
 async function obterDias(local){
@@ -966,10 +957,9 @@ const FORMAL=/sess[aã]o|reuni[aã]o|evento|solenidade|cerim[oô]nia|posse|audi[
 /* Regras de bagagem para a mala */
 const BAG={mao:"só mala de mão (até cerca de 10 kg): mala enxuta ao máximo, no máximo 2 pares de sapatos (um deles no pé), repita calças e blazers, prefira peças que não amassam; diga em dicas o que vestir no deslocamento (o blazer e o sapato mais pesado)",mao_mochila:"mala de mão (até cerca de 10 kg) mais uma mochila como item pessoal: as roupas e os sapatos vão na mala de mão, com no máximo 2 pares de sapatos (um deles no pé); a mochila dá um pouco de folga para peças pequenas e dobráveis (gravatas, cintos, camisetas, roupa de treino), então pode haver um pouco mais de variedade que só com a mala de mão; prefira peças que não amassam e diga em dicas o que vai na mochila e o que vestir no deslocamento",mao_desp:"mala de mão e mala despachada: pode haver mais variedade, até 3 pares de sapatos; ternos vão na despachada, de preferência em porta-terno",carro:"viagem de carro, sem limite de peso: ternos podem ir pendurados ou em porta-terno; ainda assim, mala sem exageros"};
 /* Previsão diária do destino para a aba Viagem (até 16 dias) */
-function addDias(iso,n){const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 async function previsaoViagem(local,ida,dias){
   const r=await obterDias(local);
-  const fim=addDias(ida,Math.max(dias,1)-1);
+  const fim=somarDias(ida,Math.max(dias,1)-1);
   const sel=r.dias.filter(d=>d.date>=ida&&d.date<=fim);
   const linhas=sel.map(d=>`${d.longDisplayDate}: ${linhaDia(d)}`);
   if(r.salvo&&linhas.length)linhas.push(`(previsão salva em ${fmtHora(r.obtidoEm)}, porque não houve conexão agora)`);
@@ -983,7 +973,7 @@ async function replanMala(modo,critica){
   const v=state.viagem;const st=$("#vg-status");
   if(!v||!v.pecas)return;
   st.classList.remove("hidden");
-  state.sample=IA.ativa()?IA.sample:null;const usarIA=!!state.sample;
+  const usarIA=IA.ativa();
   if(vgBusy)return;vgBusy=true;
   const pf=state.perfil;
   const bagAtual=$("#vg-bag").value||v.bagagem||"";
@@ -1024,7 +1014,7 @@ LOOKS ATUAIS
 ${planoTxt}
 
 ${escolhas}
-MALA ATUAL (código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs)
+MALA ATUAL ${COLUNAS_INV}
 ${invMala}
 ${modo==="ajustar"?"\nRESTANTE DO GUARDA-ROUPA (pode acrescentar daqui)\n"+invResto+"\n":""}
 ${fem()?REGRA_MALA_F:""}Regras gerais: todo look com calça de passantes leva cinto da cor do sapato; se houver relógio na mala, ele entra em todos os looks; óculos de sol nos dias de sol ao ar livre; no máximo 3 pares de sapatos; em calor ou praia, use bermudas (categoria B).
@@ -1037,8 +1027,6 @@ Em "excluir" e "incluir", liste só os códigos que o pedido atual manda explici
   try{
     /* Peças que podiam entrar: só a mala (rever) ou a mala e o restante do guarda-roupa (ajustar) */
     const poolVg=state.pieces.filter(p=>modo==="ajustar"?!p.indisponivel&&!ex.includes(p.code):v.pecas.includes(p.code));
-    const lerDias=r=>(Array.isArray(r.dias)?r.dias:[]).map(d=>({titulo:String(d.titulo||""),tipo:["trabalho","terno","lazer"].includes(d.tipo)?d.tipo:"lazer",pecas:uniq((d.pecas||[]).filter(c=>!!byCode(c))),porque:String(d.porque||"")})).filter(d=>d.pecas.length);
-    let r,extraVg="";
     /* Sem chave: as regras refazem os looks; no ajuste, entendem só peças citadas pelo código ("sem a C03", "inclui a P02") */
     const porRegrasVg=()=>{
       let pool=poolVg,incR=[...inc];const rEx=[],rInc=[];
@@ -1050,13 +1038,7 @@ Em "excluir" e "incluir", liste só os códigos que o pedido atual manda explici
       const climaDias=(v.climaDias||[]);
       const m=(modo==="rever"?Regras.reverMala:Regras.montarMala)({tipoVg,dias:v.dias,prog:v.prog,bag:bagAtual,incluidas:incR.filter(c=>pool.some(p=>p.code===c)),pool,climaDias,semBlz:semBlzVg,destino:v.destino,hoje:today(),seed:Date.now()});
       return {...m,excluir:rEx,incluir:rInc,faltas:modo==="ajustar"&&!rEx.length&&!rInc.length?"Sem a IA, o ajuste só entende peças citadas pelo código (por exemplo: sem a C03; inclui a P02). Os looks foram refeitos.":""}};
-    for(let tent=0;tent<2;tent++){
-      r=usarIA?await jsonDoAssessor(prompt+extraVg+FIM_JSON,{cache:false,modelTier:"default"},"dias"):porRegrasVg();
-      if(!usarIA)break;
-      const pr=problemasPlanoVg(lerDias(r),tipoVg,poolVg,semBlzVg);
-      if(!pr.length)break;
-      if(tent===0){st.textContent="Conferindo as regras do trabalho e do terno… refazendo os looks.";extraVg="\n\nATENÇÃO: a resposta anterior quebrou regras dele. Corrija:\n- "+pr.join("\n- ")}
-    }
+    const r=await malaConferida(st,usarIA,prompt,porRegrasVg,tipoVg,poolVg,semBlzVg);
     /* Parte da mala como está agora: o que ele marcou ou tirou enquanto o assessor respondia vale; mala apagada ou trocada não volta */
     const v2=state.viagem;
     if(!v2||!Array.isArray(v2.pecas)||(v2.criadoEm||"")!==(v.criadoEm||"")||v2.destino!==v.destino){st.textContent="A mala mudou enquanto o assessor respondia. Nada foi alterado.";return}
@@ -1069,7 +1051,7 @@ Em "excluir" e "incluir", liste só os códigos que o pedido atual manda explici
     if(modo==="rever")pecas=[...v2.pecas];
     else{const s=new Set((r.pecas||[]).filter(ok));(r.dias||[]).forEach(d=>(d.pecas||[]).filter(ok).forEach(c=>s.add(c)));pecas=s.size?[...s]:[...v2.pecas]}
     pecas=sortCodes(uniq([...pecas.filter(c=>!exF.includes(c)),...incF]));
-    const plano=corrigirPlanoVg(lerDias(r).map(d=>({...d,pecas:d.pecas.filter(c=>pecas.includes(c))})),tipoVg,poolVg.filter(p=>pecas.includes(p.code))).filter(d=>d.pecas.length);
+    const plano=corrigirPlanoVg(lerPlanoVg(r).map(d=>({...d,pecas:d.pecas.filter(c=>pecas.includes(c))})),tipoVg,poolVg.filter(p=>pecas.includes(p.code))).filter(d=>d.pecas.length);
     if(!plano.length)throw{code:"vazio"};
     const semUso=incF.filter(c=>!plano.some(d=>d.pecas.includes(c)));
     let faltas=String(r.faltas||"");if(semUso.length)faltas=(faltas?faltas+" ":"")+"Incluídas por ti, mas sem uso nos looks: "+semUso.join(", ")+".";
@@ -1157,9 +1139,23 @@ function msgErroIA(e,padrao){if(e&&e.code==="rate_limited"&&e.msg)return e.msg;i
 function botaoRegras(el,fn,mala){const b=document.createElement("button");b.type="button";b.className="btn sm";b.style.marginTop="8px";b.style.display="block";
   b.textContent=mala?"Montar a mala por regras, sem IA":"Montar por regras, sem IA";b.onclick=fn;el.append(b)}
 async function jsonDoAssessor(prompt,opts,chave){
-  try{return await state.sample.json(genero(prompt),opts)}
+  try{return await IA.json(genero(prompt),opts)}
   catch(e){if(e&&e.code==="invalid_json"){const v=extrairJson(e.text,chave);if(v)return v;state.ultimaResposta=String(e.text||"(resposta vazia)").slice(0,6000);e.cortada=/cut|length|trunc|cortad|limit/i.test(String(e.message||""))}throw e}
 }
+/* Salvar e Descartar de um rascunho da IA: nada é gravado sem o toque em Salvar. salvar() grava e devolve a mensagem */
+function acoesRascunho(prev,st,salvar){
+  const acts=document.createElement("div");acts.className="row";
+  const sv=document.createElement("button");sv.type="button";sv.className="btn";sv.textContent="Salvar";
+  const ds=document.createElement("button");ds.type="button";ds.className="btn ghost";ds.textContent="Descartar";
+  ds.onclick=()=>{prev.innerHTML="";prev.classList.add("hidden");st.classList.add("hidden")};
+  sv.onclick=async()=>{
+    if(!state.col)return;sv.disabled=true;
+    try{const msg=await salvar();prev.innerHTML="";prev.classList.add("hidden");st.textContent=msg}
+    catch{sv.disabled=false;st.textContent="Não foi possível salvar. Tente de novo."}};
+  acts.append(sv,ds);prev.append(acts);prev.classList.remove("hidden");
+}
+/* Perfil pronto para gravar: cópia do atual, sem o _id da tela */
+function copiaPerfil(){const v={...(state.perfil||{}),kind:"perfil"};delete v._id;return v}
 /* Mensagem de erro com "Ver o que o assessor respondeu" quando a resposta não pôde ser lida */
 function erroJson(el,e,txtBase){
   el.textContent=e&&e.cortada?"A resposta do assessor ficou longa demais e foi cortada. Tente de novo; se repetir, encurte o pedido.":txtBase;
@@ -1195,7 +1191,6 @@ let ctl=null;
 $("#pararBtn").onclick=()=>ctl?.abort();
 $("#montarBtn").onclick=()=>montar();
 /* Data dita no pedido ("amanhã", "na sexta"), usada quando o campo Quando ficou em hoje */
-const semAcento=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
 function dataDoTexto(t){
   const s=semAcento(t);
   if(/\bhoje\b/.test(s))return "";
@@ -1233,7 +1228,7 @@ async function montarLook(critica,opts){
   const st=$("#lookStatus"),out=$("#lookOut");const lookAnterior=state.current;limitesQuando();
   const t0=Date.now();let diag=null;
   /* Com chave da API, o assessor (IA) monta; sem chave, ou se a pessoa pediu, as regras do próprio app */
-  state.sample=IA.ativa()?IA.sample:null;const usarIA=!!state.sample&&!(opts&&opts.regras);
+  const usarIA=IA.ativa()&&!(opts&&opts.regras);
   /* novo: Montar outro (com ou sem texto no campo de ajuste); sem novo, o texto é um ajuste do look atual */
   const novo=!!(opts&&opts.novo);if(critica!=null)critica=String(critica).trim().slice(0,500)||undefined;
   const avisos=[];
@@ -1264,10 +1259,10 @@ async function montarLook(critica,opts){
      o look principal sugerido nos 2 dias anteriores também descansa (camisas, calças, bermudas e casacos), mesmo sem registro de uso */
   const quandoBase=$("#quando").value||today();
   if(!vg){
-    const janela=n=>{const a=addDias(quandoBase,-n),b=addDias(quandoBase,n);return d=>d>=a&&d<=b};
+    const janela=n=>{const a=somarDias(quandoBase,-n),b=somarDias(quandoBase,n);return d=>d>=a&&d<=b};
     const em9=janela(9),em6=janela(6),em3=janela(3),uCam=new Set(),uGrav=new Set(),uPeca=new Set(),ultimo={};
     state.looks.forEach(l=>usosDe(l).forEach(dt=>(l.pecas||[]).forEach(c=>{if(em9(dt))uCam.add(c);if(em6(dt))uGrav.add(c);if(em3(dt))uPeca.add(c);if(dt<=quandoBase&&(!ultimo[c]||dt>ultimo[c]))ultimo[c]=dt})));
-    const ini2=addDias(quandoBase,-2),sugP=new Set();
+    const ini2=somarDias(quandoBase,-2),sugP=new Set();
     ((state.sugestoes&&state.sugestoes.lista)||[]).forEach(s=>{const d=s.quando||s.data;if(typeof d==="string"&&d>=ini2&&d<quandoBase&&Array.isArray(s.principal))s.principal.forEach(c=>{if(typeof c!=="string")return;sugP.add(c);if(!ultimo[c]||d>ultimo[c])ultimo[c]=d})});
     const doLook=new Set(critica&&!novo&&lookAnterior?[...((lookAnterior.principal||{}).pecas||[]),...((lookAnterior.alternativa||{}).pecas||[])]:[]);
     const descansa0=p=>{if(doLook.has(p.code))return false;
@@ -1334,7 +1329,7 @@ async function montarLook(critica,opts){
      No Montar outro para o mesmo pedido, as peças de cima, calças, bermudas e casacos dos looks anteriores ficam de fora.
      Acessórios não entram na regra e cada grupo fica com pelo menos 2 opções (blazers contam à parte no trabalho). */
   if(!vg){
-    const ini=addDias(quandoBase,-6),dias={};
+    const ini=somarDias(quandoBase,-6),dias={};
     const marca=(c,d)=>{(dias[c]=dias[c]||new Set()).add(d)};
     /* Só conta o que ele usou (looks registrados); sugestões não usadas não tiram peças do rodízio (desde 04/12/2026) */
     state.looks.forEach(l=>usosDe(l).forEach(d=>{if(d>=ini&&d<quandoBase)(l.pecas||[]).forEach(c=>marca(c,d))}));
@@ -1479,7 +1474,7 @@ Responda só com JSON neste formato:
     };
     for(let tent=0;tent<2;tent++){
       const tier=tent?"default":tier0,ti=Date.now();
-      try{r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{signal:ctl.signal,cache:false,modelTier:tier},"principal"):porRegras(tent);diag.tentativas.push({modelo:usarIA?tier:"regras",ms:Date.now()-ti,ok:true})}
+      try{r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{signal:ctl.signal,modelTier:tier},"principal"):porRegras(tent);diag.tentativas.push({modelo:usarIA?tier:"regras",ms:Date.now()-ti,ok:true})}
       catch(e){diag.tentativas.push({modelo:tier,ms:Date.now()-ti,ok:false,erro:String((e&&e.code)||"erro").slice(0,30)});
         /* Resposta fora do formato na primeira vez: pede de novo uma vez, no modelo padrão */
         if(e&&e.code==="invalid_json"&&!tent){diag.motivos.push("formato");state.ultimaResposta="";
@@ -1841,6 +1836,21 @@ function problemasLookVg(codes,tipo,pool,semBlz){
   if(trab&&pool.some(p=>ehGravata(p)&&okTribP(p))&&!ps.some(ehGravata))msgs.push(tipo==="terno"?"dia de terno sem gravata":"look de trabalho sem gravata (todo look de trabalho leva uma, ao menos para levar junto)");
   return {msgs,nt}}
 /* Confere o plano inteiro da viagem; devolve as mensagens para a nova tentativa */
+/* Dias do plano da mala (da IA ou das regras), conferidos: tipo da lista e só peças que existem */
+function lerPlanoVg(r){return (Array.isArray(r.dias)?r.dias:[]).map(d=>({titulo:String(d.titulo||""),tipo:["trabalho","terno","lazer"].includes(d.tipo)?d.tipo:"lazer",pecas:uniq((d.pecas||[]).filter(c=>!!byCode(c))),porque:String(d.porque||"")})).filter(d=>d.pecas.length)}
+/* Mala pela IA ou pelas regras. Confere as regras do trabalho e do terno; se a IA quebrar alguma, pede de novo uma vez,
+   com os problemas; o que sobrar, corrigirPlanoVg corrige depois */
+async function malaConferida(st,usarIA,prompt,porRegras,tipoVg,pool,semBlz){
+  let r,extra="";
+  for(let tent=0;tent<2;tent++){
+    r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{modelTier:"default"},"dias"):porRegras();
+    if(!usarIA)break;
+    const pr=problemasPlanoVg(lerPlanoVg(r),tipoVg,pool,semBlz);
+    if(!pr.length)break;
+    if(tent===0){st.textContent="Conferindo as regras do trabalho e do terno… refazendo os looks.";extra="\n\nATENÇÃO: a resposta anterior quebrou regras dele. Corrija:\n- "+pr.join("\n- ")}
+  }
+  return r;
+}
 function problemasPlanoVg(plano,tipoVg,pool,semBlz){
   const out=[];const trabVg=tipoVg==="trab"||tipoVg==="trab_reun";
   plano.forEach(d=>{const t=trabVg?d.tipo:"lazer";problemasLookVg(d.pecas,t,pool,semBlz).msgs.forEach(m=>out.push(d.titulo+": "+m))});
@@ -1877,6 +1887,8 @@ const REGRA_MALA_F=`MALA FEMININA (estas regras prevalecem sobre as gerais abaix
 function cortaTxt(t,n){t=String(t||"").replace(/\s+/g," ").trim();if(t.length<=n)return t;const c=t.slice(0,n);const i=c.lastIndexOf(" ");return (i>n*0.6?c.slice(0,i):c)+"…"}
 function invLineCurta(p,marcaTrib){const est=String(p.estampa||"").trim(),esta=String(p.estacao||"").trim();
   return [p.code,p.nome,p.cor,p.tecido,/^lisa?$/i.test(est)?"":est,"formalidade "+p.formalidade,/^todas$/i.test(esta)?"":esta,cortaTxt(p.detalhe,p.cat==="A"?70:170),p.obs?"obs: "+cortaTxt(p.obs,120):"",marcaTrib&&p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):"",foraTend(p)?"fora da tendência: "+foraTend(p):""].filter(Boolean).join(" | ")}
+/* Uma linha do inventário para a IA; COLUNAS_INV descreve as colunas no pedido */
+const COLUNAS_INV="(código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs)";
 function invLine(p){return [p.code,p.nome,p.cor,p.tecido,p.estampa,"formalidade "+p.formalidade,p.estacao,p.detalhe,p.obs?"obs: "+p.obs:"",p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):"",foraTend(p)?"fora da tendência: "+foraTend(p):""].filter(Boolean).join(" | ")}
 /* Uma gravação da mala por vez; cada uma grava o estado mais recente da tela */
 let filaVg=Promise.resolve();
@@ -1892,7 +1904,7 @@ let forcarRegrasVg=false;
 $("#vg-montar").onclick=async()=>{
   const st=$("#vg-status");st.classList.remove("hidden");
   if(!state.col){st.textContent="Não foi possível conectar ao armazenamento. Recarregue o app.";return}
-  state.sample=IA.ativa()?IA.sample:null;const usarIA=!!state.sample&&!forcarRegrasVg;forcarRegrasVg=false;
+  const usarIA=IA.ativa()&&!forcarRegrasVg;forcarRegrasVg=false;
   const dest=$("#vg-dest").value.trim(),dias=Math.round(Number($("#vg-dias").value))||0,temp=$("#vg-temp").value.trim(),prog=$("#vg-prog").value.trim();
   if(!dest||!dias){st.textContent="Informe ao menos o destino e o número de dias.";return}
   if(state.viagem&&state.viagem.ativa){st.textContent="Encerre a viagem atual antes de montar uma nova mala.";return}
@@ -1924,7 +1936,7 @@ Clima: ${climaTxt}
 Programação: ${prog||"não informada"}
 Bagagem: ${BAG[bag]||"não informada"} (as regras da bagagem prevalecem sobre as regras gerais)
 ${regrasViagemTxt(tipoVg,semBlzVg)}
-INVENTÁRIO (código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs)
+INVENTÁRIO ${COLUNAS_INV}
 ${inv}
 
 ${fem()?REGRA_MALA_F:""}Regras: monte uma mala enxuta, com o menor conjunto de peças que cubra todos os dias e compromissos com bom gosto. Priorize peças versáteis que combinem entre si: repita calças, blazers e sapatos entre os dias e varie as camisas. Considere o clima do destino. Em viagens de calor ou de praia, inclua bermudas (categoria B): as de poliéster ou marcadas "de praia" nas observações são para a praia, e as de sarja, linho ou jeans para passeios. No máximo 3 pares de sapatos; leve cinto(s) combinando com os sapatos (cintos não precisam de marcação de trabalho), um relógio que combine com os looks (social se houver compromissos de trabalho), óculos de sol se houver previsão de sol, e gravatas: em viagem a trabalho, a gravata de cada look de trabalho; nas demais, se a programação pedir. ${regraTerno()}${regraTend()} Monte um look por dia ou por compromisso, usando só peças da mala.
@@ -1934,19 +1946,10 @@ Responda só com JSON neste formato:
   $("#vg-montar").disabled=true;st.textContent="Montando a mala… pode levar até um minuto.";
   try{
     const ok=c=>!!byCode(c);
-    const lerPlano=r=>(Array.isArray(r.dias)?r.dias:[]).map(d=>({titulo:String(d.titulo||""),tipo:["trabalho","terno","lazer"].includes(d.tipo)?d.tipo:"lazer",pecas:uniq((d.pecas||[]).filter(ok)),porque:String(d.porque||"")})).filter(d=>d.pecas.length);
-    /* Confere as regras do trabalho e do terno; se vier fora, pede de novo uma vez e depois corrige o que sobrar */
-    let r,plano,extraVg="";
     const tMin=(()=>{const m=/(-?\d+)/.exec(temp);return m?Number(m[1]):null})();
     const climaR=temp&&tMin!=null?Array.from({length:dias},()=>({max:tMin,min:tMin-6,chuva:/chuv/i.test(temp)?70:0,sol:/sol/i.test(temp)})):climaDias;
-    for(let tent=0;tent<2;tent++){
-      r=usarIA?await jsonDoAssessor(prompt+extraVg+FIM_JSON,{cache:false,modelTier:"default"},"dias")
-        :Regras.montarMala({tipoVg,dias,prog,bag,incluidas:[],pool:poolVg,climaDias:climaR,semBlz:semBlzVg,destino:dest,hoje:today(),seed:Date.now()});
-      plano=lerPlano(r);if(!usarIA)break;const pr=problemasPlanoVg(plano,tipoVg,poolVg,semBlzVg);
-      if(!pr.length)break;
-      if(tent===0){st.textContent="Conferindo as regras do trabalho e do terno… refazendo os looks.";extraVg="\n\nATENÇÃO: a resposta anterior quebrou regras dele. Corrija:\n- "+pr.join("\n- ")}
-    }
-    plano=corrigirPlanoVg(plano,tipoVg,poolVg).filter(d=>d.pecas.length);
+    const r=await malaConferida(st,usarIA,prompt,()=>Regras.montarMala({tipoVg,dias,prog,bag,incluidas:[],pool:poolVg,climaDias:climaR,semBlz:semBlzVg,destino:dest,hoje:today(),seed:Date.now()}),tipoVg,poolVg,semBlzVg);
+    const plano=corrigirPlanoVg(lerPlanoVg(r),tipoVg,poolVg).filter(d=>d.pecas.length);
     const set=new Set((r.pecas||[]).filter(ok));plano.forEach(d=>d.pecas.forEach(c=>set.add(c)));
     if(!set.size)throw{code:"vazio"};
     state.viagem=null;state.vgAberto=false;
@@ -2088,7 +2091,7 @@ function renderViagem(){
   const row=document.createElement("div");row.className="row";row.style.marginTop="12px";
   const b1=document.createElement("button");b1.className="btn";b1.textContent="Ajustar mala";b1.onclick=()=>{const t=ta.value.trim();if(!t){ta.focus();return}replanMala("ajustar",t)};
   const b2=document.createElement("button");b2.className="btn ghost";b2.textContent="Rever looks";b2.onclick=()=>replanMala("rever","");
-  row.append(b1,b2);box.append(lb,ta,makeMic(),row);out.append(box);
+  row.append(b1,b2);box.append(lb,ta,row);out.append(box);
 }
 /* Lacunas: item curto com cor, tecido e motivo; a chave junta nomes iguais (sem acento, sem pontuação) */
 function chaveLac(t){return semAcento(String(t||"")).replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim()}
@@ -2248,7 +2251,7 @@ $("#cfg-key-salvar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();
   if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza). Confira se copiou a chave inteira e cole de novo.":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-). Confira e cole de novo.");return}
   const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando a chave…");
-  try{const t=await IA.testar(k);await IA.salvar(k);$("#cfg-key").value="";state.sample=IA.sample;cfgMsg("Chave válida e salva neste aparelho."+(t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":""))}
+  try{const t=await IA.testar(k);await IA.salvar(k);$("#cfg-key").value="";cfgMsg("Chave válida e salva neste aparelho."+(t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":""))}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
   finally{b.disabled=false;renderIaInfo()}
 };
@@ -2261,9 +2264,9 @@ $("#cfg-key-testar").onclick=async()=>{
 };
 /* Troca de IA: cada uma guarda a sua chave; a escolhida passa a valer na hora */
 document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>r.onchange=async()=>{
-  if(!r.checked)return;await IA.usar(r.value);state.sample=IA.ativa()?IA.sample:null;$("#cfg-key").value="";cfgMsg("");renderIaInfo()});
+  if(!r.checked)return;await IA.usar(r.value);$("#cfg-key").value="";cfgMsg("");renderIaInfo()});
 $("#cfg-key-apagar").onclick=async()=>{
-  try{await IA.apagar();state.sample=null;cfgMsg("Chave apagada deste aparelho. Os looks voltam a ser montados por regras.")}
+  try{await IA.apagar();cfgMsg("Chave apagada deste aparelho. Os looks voltam a ser montados por regras.")}
   catch{cfgMsg("Não foi possível apagar a chave. Tente de novo.")}renderIaInfo()};
 $("#cfg-usos-salvar").onclick=async()=>{
   const t=$("#cfg-usos").value.slice(0,1500),ok=$("#cfg-usos-ok");
@@ -2276,7 +2279,7 @@ $("#cfg-diag-ver").onclick=()=>{const pre=$("#cfg-diag");const lista=((state.dia
 $("#cfg-diag-apagar").onclick=async()=>{try{await state.col.doc("diagnostico").delete();state.diagnostico=null;$("#cfg-diag-n").textContent="Diagnóstico apagado.";$("#cfg-diag").classList.add("hidden")}catch{$("#cfg-diag-n").textContent="Não foi possível apagar."}};
 botaoConfirma($("#cfg-apagar-tudo"),"Apagar todos os dados deste aparelho","Toque de novo: apaga peças, fotos, looks, estilo e a chave",async()=>{
   const b=$("#cfg-apagar-tudo");
-  try{await Dados.apagarTudo();await IA.carregar();state.sample=null;state.usosTxt=USOS_PADRAO;state.usos=lerUsos(USOS_PADRAO);state.current=null;
+  try{await Dados.apagarTudo();await IA.carregar();state.usosTxt=USOS_PADRAO;state.usos=lerUsos(USOS_PADRAO);state.current=null;
     $("#lookOut").innerHTML="";$("#cfgDlg").close();notice("Todos os dados deste aparelho foram apagados.");renderIaInfo()}
   catch{notice("Não foi possível apagar tudo. Tente de novo.")}finally{b.disabled=false}});
 
@@ -2333,7 +2336,7 @@ Responda só com JSON: {"pecas":[{"code":"C01","motivo":"..."}]}`;
       try{let v;try{v=await IA.json(genero(p2),{modelTier:"default",images:imgs,rotulos:rot})}
         catch(e){if(e&&e.code==="invalid_json"){v=extrairJson(e.text,"pecas");if(!v)throw e}else throw e}
         (Array.isArray(v.pecas)?v.pecas:[]).forEach(x=>{if(x&&typeof x.code==="string"&&lote.some(p=>p.code===x.code)&&!dispensadas.has(x.code))achadas.push({code:x.code,id:byCode(x.code)._id,motivo:String(x.motivo||"fora da tendência").slice(0,200)})})}
-      catch(e){if(e&&["not_granted","sem_credito","rate_limited","offline","rede","cancelled"].includes(e.code))throw e;falhas++}
+      catch(e){if(e&&PARA_LOTES.includes(e.code))throw e;falhas++}
     }
     const uniqP=[...new Map(achadas.map(x=>[x.code,x])).values()];
     /* Prévia */
@@ -2349,18 +2352,12 @@ Responda só com JSON: {"pecas":[{"code":"C01","motivo":"..."}]}`;
     if(fontes.length)nota("Fontes consultadas: "+fontes.map(f=>(f.titulo||"")+" ("+(()=>{try{return new URL(f.url).hostname}catch{return ""}})()+")").join("; ")+".");
     if(falhas)nota(falhas+" lote(s) de peças não puderam ser revistos; toque de novo mais tarde para completar.");
     if(dispensadas.size)nota("Peças em que você tocou em Discordo não foram marcadas: "+[...dispensadas].join(", ")+".");
-    const acts=document.createElement("div");acts.className="row";
-    const sv=document.createElement("button");sv.type="button";sv.className="btn";sv.textContent="Salvar";
-    const ds=document.createElement("button");ds.type="button";ds.className="btn ghost";ds.textContent="Descartar";
-    ds.onclick=()=>{prev.innerHTML="";prev.classList.add("hidden");st.classList.add("hidden")};
-    sv.onclick=async()=>{sv.disabled=true;
-      try{const pf={...(state.perfil||{}),kind:"perfil"};delete pf._id;if(tend)pf.tendencias=tend;
-        const rev={kind:"tendencia_rev",data:today(),estacao:estacaoAtual(),pecas:uniqP,dispensadas:[...dispensadas]};
-        await state.col.doc("perfil").set(pf);await state.col.doc("tendencia_rev").set(rev);
-        state.perfil=pf;state.tendRev=rev;state.perfilDirty=false;fillPerfil();renderPecas();
-        prev.innerHTML="";prev.classList.add("hidden");st.textContent="Tendências salvas.";}
-      catch{sv.disabled=false;st.textContent="Não foi possível salvar. Tente de novo."}};
-    acts.append(sv,ds);prev.append(acts);prev.classList.remove("hidden");
+    acoesRascunho(prev,st,async()=>{
+      const pf=copiaPerfil();if(tend)pf.tendencias=tend;
+      const rev={kind:"tendencia_rev",data:today(),estacao:estacaoAtual(),pecas:uniqP,dispensadas:[...dispensadas]};
+      await state.col.doc("perfil").set(pf);await state.col.doc("tendencia_rev").set(rev);
+      state.perfil=pf;state.tendRev=rev;state.perfilDirty=false;fillPerfil();renderPecas();
+      return "Tendências salvas."});
   }catch(e){if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta veio num formato que o app não conseguiu ler. Tente de novo.");else st.textContent=msgErroIA(e,"Não foi possível consultar a IA agora. Tente de novo.")}
   finally{renderIaInfo()}
 };
@@ -2440,19 +2437,12 @@ Responda só com um objeto JSON, sem texto antes ou depois: {"biotipo":"...","pa
     const nota=t=>{const n=document.createElement("p");n.className="status";n.textContent=t;prev.append(n)};
     if(aviso)nota("Atenção: "+aviso);
     nota("É uma estimativa. Ao salvar, o texto substitui o que estiver no campo correspondente de Meu corpo e minhas cores. As fotos já foram descartadas.");
-    const acts=document.createElement("div");acts.className="row";
-    const sv=document.createElement("button");sv.type="button";sv.className="btn";sv.textContent="Salvar";
-    const ds=document.createElement("button");ds.type="button";ds.className="btn ghost";ds.textContent="Descartar";
-    ds.onclick=()=>{prev.innerHTML="";prev.classList.add("hidden");st.classList.add("hidden")};
-    sv.onclick=async()=>{
-      if(!state.col)return;sv.disabled=true;
-      try{const pf={...(state.perfil||{}),kind:"perfil"};delete pf._id;
-        if(tb)pf.biotipo=tb.value.trim().slice(0,4000);if(tp)pf.paleta=tp.value.trim().slice(0,4000);
-        await state.col.doc("perfil").set(pf);state.perfil=pf;
-        if(tb)$("#pf-biotipo").value=pf.biotipo;if(tp)$("#pf-paleta").value=pf.paleta;
-        prev.innerHTML="";prev.classList.add("hidden");st.textContent="Biotipo e cores salvos. O assessor passa a usar nos próximos looks."}
-      catch{sv.disabled=false;st.textContent="Não foi possível salvar. Tente de novo."}};
-    acts.append(sv,ds);prev.append(acts);prev.classList.remove("hidden");
+    acoesRascunho(prev,st,async()=>{
+      const pf=copiaPerfil();
+      if(tb)pf.biotipo=tb.value.trim().slice(0,4000);if(tp)pf.paleta=tp.value.trim().slice(0,4000);
+      await state.col.doc("perfil").set(pf);state.perfil=pf;
+      if(tb)$("#pf-biotipo").value=pf.biotipo;if(tp)$("#pf-paleta").value=pf.paleta;
+      return "Biotipo e cores salvos. O assessor passa a usar nos próximos looks."});
   }catch(e){if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta veio num formato que o app não conseguiu ler. Tente de novo.");else st.textContent=msgErroIA(e,"Não foi possível consultar a IA agora. Tente de novo.")}
   finally{clearInterval(iv);imgs.length=0;renderIaInfo()}
 };

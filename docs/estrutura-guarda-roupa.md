@@ -1,0 +1,88 @@
+# Estrutura: guarda-roupa (app inteiro)
+
+Levantamento de 12/12/2026. Linha de base: `node tests/e2e.js` com 153 ok, 0 falha.
+Números de linha da versão `baad60a`.
+
+## Correções
+
+- [técnica] Tirar o que ninguém usa.
+  - `js/dados.js:76` `fotos.ids()` não é chamado em lugar nenhum.
+  - `js/app.js:72` `state.db` nunca é lido nem gravado.
+  - `js/ia.js:169` exporta `texto`, `MODELOS` e `GEMINI`, que só são usados dentro do módulo.
+  - `js/clima.js:60` exporta `frase`, só usada dentro do módulo.
+  - `js/regras.js` exporta `familia`, só usada dentro do módulo.
+  - `js/dados.js:49` e `js/app.js:144` `snap.metadata.fromCache` é sempre `false` (sobra do banco do artifact): a condição é sempre verdadeira.
+  - `js/regras.js` `H.fem&&H.fem()` (4 lugares): `fem` é sempre passado em `Regras.init`.
+
+- [técnica] A IA usada direto, sem o "sample" do artifact.
+  - `state.sample=IA.ativa()?IA.sample:null` repetido em `js/app.js:130, 316, 350, 515, 986, 1236, 1895, 2264` (e variações em 2251, 2266, 2279).
+  - Quantas fotos por chamada: `state.sample.limits()` com `try/catch` e limites em `js/app.js:321, 354, 516`, cada um com um padrão diferente (3, 3 e 5); o número verdadeiro (3 no Gemini, 5 no Claude) está em `js/ia.js:168`. Passa a ser `IA.fotosPorChamada()`.
+  - `tests/e2e.js:421` troca `IA.sample.json`; passa a trocar `IA.json`.
+
+- [técnica] Uma regra só para ler a peça que a IA identificou e o giro da foto.
+  - `js/app.js:335-337` e `js/app.js:546-549`: a mesma limpeza dos campos (nome até 120, detalhe até 200, formalidade 1 a 5, estação da lista).
+  - `[90,180,270].includes(...)` em `js/app.js:334, 367, 536`.
+  - `js/app.js:594-602` (`girar`) repete o giro de `rotacionarBlob` (`js/app.js:486`) e não confere se a imagem veio vazia.
+
+- [técnica] Um laço só para "passar as fotos pela IA em lotes".
+  - `js/app.js:314-347` (Identificar com a IA) e `js/app.js:349-374` (Endireitar fotos): mesmo aviso, trava, lote, leitura das fotos, relógio, motivo do erro e parada.
+
+- [técnica] Montar a mala: o mesmo laço "pede à IA, confere as regras e pede de novo uma vez" e a mesma leitura do plano.
+  - `js/app.js:1040` `lerDias` e `js/app.js:1924` `lerPlano` são iguais.
+  - `js/app.js:1052-1058` e `js/app.js:1941-1948`: mesmo laço de duas tentativas.
+  - Cabeçalho do inventário `INVENTÁRIO (código | nome | ...)` em `js/app.js:1027` e `1927`.
+
+- [técnica] Botões Salvar e Descartar dos rascunhos da IA.
+  - `js/app.js:2352-2363` (tendências) e `js/app.js:2443-2455` (Analisar por foto).
+
+- [técnica] Regras: o fim do "como usar" e as faixas de temperatura num lugar só.
+  - `js/regras.js` `comoUsar` e `comoUsarF`: as mesmas frases de chuva e de manhã fria, a mesma primeira letra maiúscula e o mesmo texto padrão.
+  - `quente`, `frio` e `muitoFrio` (27, 18 e 12 °C) repetidos em `umLook` e `umLookF`.
+
+- [técnica][compartilhado] Ajudantes comuns em `js/comum.js` (carregado antes dos outros).
+  - Tirar acento: `js/app.js:1198` `semAcento`, `js/clima.js:28` e `js/regras.js:9` `sem`, e `js/app.js:925` dentro de `chaveCidade`.
+  - Data AAAA-MM-DD: `js/app.js:80` `today`, `js/app.js:969` `addDias` e `js/clima.js:59` `addDia`.
+
+## Para depois (próxima rodada, nesta ordem)
+
+Achados da conferência final (subagente, conferidos no código os três primeiros); números de linha depois desta rodada.
+- [técnica] Mensagens de erro da IA em quatro lugares, já com textos diferentes: `js/ia.js` `erroHttp` e `erroGemini`, `js/app.js` `MSG_IA` e `motivoIA`.
+- [técnica] O tratamento de JSON inválido (`extrairJson` e `state.ultimaResposta`) copiado em `jsonDoAssessor` e em mais três lugares de `js/app.js` (tendências e Analisar por foto), com diferenças.
+- [técnica] "Resposta cortada" passa de `js/ia.js` para `js/app.js` por texto (`"cut by length"` e uma expressão regular): trocar por um campo `cortada`.
+- [técnica] `catch{}` vazio onde a gravação falha sem aviso: escolha do modo na primeira abertura, "fora hoje", correções e aprendizado sugeridos pela IA, par do terno.
+- [técnica] Parâmetros que nunca variam: `p=prov` em `IA.formatoOk/salvar/apagar/testar`; `byCode` em `Regras.lerCritica`; `Regras.reverMala` só repassa.
+- [técnica] Confirmação "toque de novo" (`botaoConfirma`) copiada em três lugares; relógio de segundos (`comRelogio`) copiado em Analisar por foto.
+- [técnica] Lista de estações e expressão do código da peça (`[A-Z]\d{1,4}`) repetidas.
+- [técnica] Testes com esperas fixas (`waitForTimeout`): trocar por esperas pelo resultado.
+
+- `js/app.js:1183` `genero()`: os pedidos à IA são escritos no masculino e trocados por expressão regular no feminino. Qualquer frase nova com "homem" escrita de outro jeito escapa. Melhor montar o texto já com o gênero certo.
+- `state.col` e `state.assets` são apelidos de `Dados.col` e `Dados.fotos` que também servem de "o armazenamento abriu" (49 usos). Trocar por um indicador próprio.
+- `js/app.js:2438` Analisar por foto repete o tratamento de JSON inválido de `jsonDoAssessor`.
+- `js/ia.js:66-67` e `js/ia.js:111-112`: a mesma chamada `fetch` com limite de tempo e erro de rede no Claude e no Gemini.
+- `js/app.js` tem 2.458 linhas: separar por aba (peças, look, viagem, estilo, configurações).
+
+## Perguntas ao usuário [uso]
+
+- Rodízio: em `js/app.js` (descanso depois de usar) entram camisas, calças, bermudas, casacos e sapatos (`/^[CPBK]/` e `["C","P","B","K","S"]`), mas não vestidos (V) nem saias (J); em `js/regras.js` a alternativa evita repetir C, P, B, J e V. Vestidos e saias devem descansar como as calças (4 dias)?
+- Previsão: a busca pede 16 dias (`js/clima.js`) e a Ajuda fala em "até cerca de duas semanas", mas um aviso diz "só cobre os próximos 15 dias".
+- Limite de sapatos na mala: escrito no pedido à IA (`BAG`) e nas regras (`limSap`); se mudar, muda nos dois.
+
+## Casos especiais mantidos (regra de negócio)
+
+- `js/app.js:1183` troca "de um homem" por "de uma mulher" no modo feminino: é como o app atende os dois modos hoje (ver "Para depois").
+- Rodízio (camisas 10 dias, gravatas 7, calças e sapatos 4, combinação 14): regra descrita na Ajuda (`index.html:292`).
+
+## Feito
+
+12/12/2026 — todas as correções [técnica] da lista acima. Testes: `node tests/e2e.js` 155 ok (eram 153; mais os testes de Girar na ficha e de sem crédito), rodado depois de cada passo.
+- Código morto: `fotos.ids`, `state.db`, exportações sem uso de `IA`, `Clima` e `Regras`, `metadata.fromCache`, `H.fem&&`.
+- IA direto: `IA.json` e `IA.fotosPorChamada()` no lugar de `state.sample` e `limits()`.
+- `giroDaIA` e `camposDaIA` (teste de equivalência com as cópias antigas: 10.648 casos, 0 diferença); `girar` da ficha usa `rotacionarBlob`.
+- `fotosPelaIA`: um laço para Identificar com a IA e Endireitar as fotos.
+- `lerPlanoVg`, `malaConferida` e `COLUNAS_INV` na mala.
+- `acoesRascunho` e `copiaPerfil` nos rascunhos de tendências e de Analisar por foto.
+- `regras.js`: `faixaTemp` e `fraseComoUsar` (equivalência: 5.520 looks e malas iguais, masculino e feminino).
+- `js/comum.js` com `semAcento`, `dataIso` e `somarDias` (equivalência: 45.019 casos, em UTC e em America/Sao_Paulo). Versão do cache: 2026.12.12-1.
+- Bug de teste: "Identificar com a IA: a peça sem dados vira saia" falhava às vezes (2 de 5, também no código original) porque conferia a lista antes de a tela receber a peça gravada. Agora espera a peça.
+- Conferência final: `makeMic` (só inseria texto vazio) e a opção `cache:false` (a IA não lê) saíram; a lista de erros que interrompe os lotes ficou uma só (`PARA_LOTES`): sem crédito, Identificar e Endireitar param no primeiro lote em vez de chamar a IA lote por lote (teste novo; com a lista antiga eram 6 chamadas).
+- Teste novo: Girar na ficha deixa a foto deitada e apaga a antiga (não havia teste).
