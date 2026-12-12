@@ -19,7 +19,7 @@ PWA sem servidor: instala no celular, funciona sem internet e guarda tudo **só 
 | `js/ia.js` | Chamada opcional à IA (Anthropic ou Google) |
 | `js/clima.js` | Previsão Open-Meteo |
 | `js/regras.js` | Montagem de looks e malas por regras |
-| `js/app-*.js` | O app, um arquivo por aba (`app-base`, `app-pecas`, `app-backup`, `app-look`, `app-viagem`, `app-salvos`, `app-config`, `app-estilo`); `app-inicio.js` vem por último e liga tudo |
+| `js/app-*.js` | O app, um arquivo por aba (`app-pecas`, `app-backup`, `app-look`, `app-viagem`, `app-salvos`, `app-config`, `app-estilo`); antes delas, `app-base` (modos, categorias, abas, tema), `app-trabalho` (regras do traje de trabalho e do terno) e `app-ia` (pedidos e respostas da IA comuns às abas); `app-inicio.js` vem por último e liga tudo |
 | `sw.js`, `js/registro-sw.js` | Service worker (cache versionado) |
 
 ## Publicar uma versão nova
