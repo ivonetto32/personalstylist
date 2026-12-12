@@ -372,7 +372,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await ctx.close();
 
     /* ---------- 4b. Modo feminino ---------- */
-    log.push("Modo feminino");
+    log.push("Modo feminino");const nFem=enviados.length;
     ctx=await nav.newContext({serviceWorkers:"block"});await prepararRotas(ctx,externos);p=await novaPagina(ctx);
     await p.goto(URL_APP);await esperaPronto(p,"feminino");
     confere(await p.evaluate(()=>state.perfil.modo==="feminino"&&fem()),"primeira abertura: escolha do guarda-roupa feminino");
@@ -451,6 +451,17 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     confere(/pesquisa na web não está disponível/.test(await p.textContent("#pf-tend-prev")),"tendências sem pesquisa na web: avisa e segue");
     pesquisaWeb=true;
+    /* Mala com a IA no feminino (montar e ajustar), para conferir o gênero dos pedidos abaixo */
+    const planoF=(a,b)=>({pecas:[...a,...b],dias:[{titulo:"Dia 1",tipo:"lazer",pecas:a,porque:"Vestido com sandália."},{titulo:"Dia 2",tipo:"lazer",pecas:b,porque:"Blusa para dentro da saia."}],dicas:"",faltas:"",excluir:[],incluir:[]});
+    filaIA=[planoF(["V1","S2","L1"],["C1","J1","S2","L1"]),planoF(["V1","S2","L2"],["C1","J1","S2","L2"])];
+    await p.evaluate(()=>{$("#vg-dest").value="Cidade Exemplo";$("#vg-dias").value="2";$("#vg-temp").value="24";$("#vg-ida").value="";$("#vg-tipo").value="lazer";$("#vg-montar").click()});
+    await p.waitForFunction(()=>state.viagem&&state.viagem.plano&&state.viagem.plano.length===2,null,{timeout:15000});
+    await p.evaluate(()=>replanMala("ajustar","troca a bolsa L1 pela L2"));await p.waitForFunction(()=>state.viagem&&state.viagem.pecas.includes("L2"),null,{timeout:15000}).catch(()=>{});
+    await p.evaluate(()=>apagarMala());await p.waitForFunction(()=>!state.viagem);
+    /* Gênero: no feminino, nenhum pedido à IA fala em homem, masculino, ele ou dele */
+    const pedidosF=enviados.slice(nFem).map(c=>(c.messages||[]).flatMap(m=>Array.isArray(m.content)?m.content.filter(b=>b.type==="text").map(b=>b.text):[String(m.content)]).join("\n"));
+    const masc=pedidosF.map(t=>(t.match(/\b(homem|homens|masculin[oa]s?|ele|dele|Ele|Dele|DELE)\b/g)||[])).flat();
+    confere(pedidosF.length>=5&&!masc.length,"gênero: pedidos do feminino sem homem, masculino, ele ou dele ("+pedidosF.length+" pedidos)",masc.join(", "));
     /* Gemini gratuito */
     log.push("Gemini gratuito");
     await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
