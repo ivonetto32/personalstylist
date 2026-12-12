@@ -206,11 +206,11 @@ const Regras=(()=>{
   const PALAVRA_IND=/lavanderia|suj[ao]|sem passar|emprestad|molhad|indispon|lavando|costureira|conserto|amassad/;
   const TIPOS_CAT=[["C",/camisa|camiseta|polo|regata/],["PB",/calca|bermuda/],["S",/sapato|tenis|mocassim|bota|chinelo/],["K",/blazer|paleto|casaco|malha|jaqueta|sueter|cardigan|sobretudo/],["G",/gravata/],["T",/cinto/],["R",/relogio/],["O",/oculos/]];
   const PARADAS=new Set("a o as os um uma de da do das dos que e com para pra no na nos nas mais muito menos esse essa este esta isso hoje".split(" "));
-  function lerCritica(critica,anterior,byCode){
+  function lerCritica(critica,anterior){
     const t=String(critica||""),s=semAcento(t),out={recusadas:[],indisponiveis:[],tipos:[],delta:0,aprendizado:"",trocar:new Set()};
     if(!t)return out;
     const ind=PALAVRA_IND.test(s);
-    (t.toUpperCase().match(/\b[A-Z]\d{1,4}\b/g)||[]).forEach(c=>{const p=byCode(c);if(p)(ind?out.indisponiveis:out.recusadas).push(p.code)});
+    codigosNoTexto(t).forEach(c=>{const p=H.byCode(c);if(p)(ind?out.indisponiveis:out.recusadas).push(p.code)});
     if(/mais formal|muito casual|informal demais|casual demais|mais arrumad|mais elegante/.test(s))out.delta=1;
     if(/menos formal|mais casual|muito formal|formal demais|mais despojad|mais leve|mais simples/.test(s))out.delta=-1;
     /* "troca a camisa", "outra calça", "não gostei do sapato": troca a peça daquele tipo no look atual */
@@ -222,7 +222,7 @@ const Regras=(()=>{
     if(/nao gosto|prefiro|nunca|sempre|odeio|detesto|nao combina/.test(s)&&!out.recusadas.length)out.aprendizado=t.replace(/\s+/g," ").trim().slice(0,200);
     if(anterior&&out.trocar.size&&!ind){
       const doLook=[...((anterior.principal||{}).pecas||[]),...((anterior.alternativa||{}).pecas||[])];
-      doLook.forEach(c=>{const p=byCode(c);if(!p)return;const k=p.cat==="C"?"C":p.cat==="P"||p.cat==="B"?"PB":p.cat==="S"?"S":p.cat==="K"?"K":
+      doLook.forEach(c=>{const p=H.byCode(c);if(!p)return;const k=p.cat==="C"?"C":p.cat==="P"||p.cat==="B"?"PB":p.cat==="S"?"S":p.cat==="K"?"K":
         H.ehGravata(p)?"G":H.subOf(p)==="Cintos"?"T":H.subOf(p)==="Relógios"?"R":H.subOf(p)==="Óculos"?"O":"";
         if(out.trocar.has(k)&&!(k==="G"&&/sem gravata/.test(s)))out.recusadas.push(c)});
     }
@@ -234,7 +234,7 @@ const Regras=(()=>{
   /* Look principal e alternativa (a alternativa troca a parte de cima e a calça) */
   function montarLook(c){
     const ctx={...c,manter:c.manter||new Set(),evitar:new Set(c.evitar||[]),sugRecentes:new Set(c.sugRecentes||[]),rnd:sorteio(c.seed||Date.now())};
-    const crit=c.critica?lerCritica(c.critica,c.anterior,H.byCode):null;
+    const crit=c.critica?lerCritica(c.critica,c.anterior):null;
     if(crit){const fora=new Set([...crit.recusadas,...crit.indisponiveis]);ctx.disp=ctx.disp.filter(p=>!fora.has(p.code));
       fora.forEach(x=>ctx.manter.delete(x))}
     const alvo=Math.min(5,Math.max(1,alvoDe(c.ocasiao,c)+(crit?crit.delta:0)));
@@ -277,7 +277,5 @@ const Regras=(()=>{
     const dicas=H.fem()?(c.bag==="mao"||c.bag==="mao_mochila"?"Viaje com o sapato mais pesado e o casaco no corpo; acessórios pequenos num nécessaire, para não embaraçar.":"Leve os acessórios num nécessaire com divisórias e os vestidos dobrados com papel de seda."):c.bag==="mao"||c.bag==="mao_mochila"?"Viaje com o blazer (ou casaco) e o sapato mais pesado no corpo para aliviar a mala.":c.bag==="mao_desp"?"Ternos e sapatos sociais na despachada, de preferência em porta-terno.":"Leve os ternos pendurados ou em porta-terno.";
     return {pecas:[...naMala],dias,dicas,faltas:""};
   }
-  /* Rever os looks só com as peças da mala */
-  function reverMala(c){return montarMala({...c,incluidas:[]})}
-  return {init,montarLook,montarMala,reverMala,lerCritica};
+  return {init,montarLook,montarMala,lerCritica};
 })();

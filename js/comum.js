@@ -2,6 +2,10 @@
 "use strict";
 /* Texto em minúsculas e sem acento, para comparar palavras */
 const semAcento=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
+/* Estações de uma peça */
+const ESTACOES=["todas","verão","meia-estação","inverno"];
+/* Códigos de peça citados num texto ("sem a C03", "inclui a p2"): letra da categoria e número */
+const codigosNoTexto=t=>String(t||"").toUpperCase().match(/\b[A-Z]\d{1,4}\b/g)||[];
 /* Data local no formato AAAA-MM-DD */
 const dataIso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 /* Soma n dias a uma data AAAA-MM-DD (conta ao meio-dia, para a mudança de horário não trocar o dia) */

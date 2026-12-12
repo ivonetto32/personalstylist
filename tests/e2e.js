@@ -60,6 +60,8 @@ async function prepararRotas(ctx,externos){
         {type:"text",text:"Pesquisei. "},{type:"text",text:JSON.stringify(prox0)}],usage:{input_tokens:1,output_tokens:1}}})}
       const prox=filaIA.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
       if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
+      /* {cortada:"texto"}: resposta interrompida pelo limite de tamanho */
+      if(typeof prox.cortada==="string")return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"max_tokens",content:[{type:"text",text:prox.cortada}],usage:{input_tokens:1,output_tokens:1}}});
       return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"end_turn",content:[{type:"text",text:typeof prox==="string"?prox:JSON.stringify(prox)}],usage:{input_tokens:1,output_tokens:1}}})}
     externos.push(u.href);return rt.abort()});
 }
@@ -92,7 +94,8 @@ const cods=l=>(l&&l.pecas)||[];
 /* Zera o histórico e a memória do pedido entre os cenários (looks usados, recusas, sugestões recentes) */
 async function limparHistorico(p){await p.evaluate(async()=>{const snap=await state.col.get();
   for(const d of snap.docs){const v=d.data();if(v.kind==="look"||["pedido","fora_hoje","sugestoes"].includes(d.id))await state.col.doc(d.id).delete()}
-  state.feitos=new Set();state.current=null;state.pedido=null});await p.waitForTimeout(200)}
+  state.feitos=new Set();state.current=null;state.pedido=null});
+  await p.waitForFunction(()=>!state.looks.length&&!state.foraHoje&&!state.sugestoes,null,{timeout:5000})}
 const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
 
 (async()=>{
@@ -173,6 +176,16 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cimaP(rp2)!==cimaP(rp),"Montar outro: troca a parte de cima ou a calça",cimaP(rp)+" vs "+cimaP(rp2));
     r2=await montar(p,{critica:"a C1 está na lavanderia"});
     confere(!cods(r2.principal).includes("C1"),"Ajustar: indisponível não entra");
+    /* Gravação que falha (aparelho sem espaço, por exemplo): o app avisa em vez de calar */
+    const falhaAo=ids=>p.evaluate(ids=>{const o=state.col.doc;window.__docOrig=o;state.col.doc=id=>{const d=o.call(state.col,id);return ids.includes(id)?{...d,set:async()=>{throw new Error("sem espaço")}}:d}},ids);
+    const voltaDoc=()=>p.evaluate(()=>{state.col.doc=window.__docOrig});
+    await falhaAo(["fora_hoje"]);r2=await montar(p,{critica:"a C2 está na lavanderia"});await voltaDoc();
+    confere(/Não foi possível salvar que C2 está fora/.test(await p.textContent("#lookOut")),"falha ao gravar: indisponível de hoje avisa",await p.textContent("#lookOut"));
+    await p.evaluate(()=>openPeca(byCode("K1")));await p.selectOption("#pd-par","P1");
+    await falhaAo([await p.evaluate(()=>byCode("P1")._id)]);await p.click("#pd-save");
+    await p.waitForFunction(()=>!document.querySelector("#pecaDlg").open);await voltaDoc();
+    confere(/não foi possível atualizar a outra peça do terno/.test(await p.textContent("#addStatus")),"falha ao gravar: par do terno avisa",await p.textContent("#addStatus"));
+    await p.evaluate(async()=>{await savePeca(byCode("K1"),{terno:""})});
     /* Usei hoje: as peças usadas descansam no mesmo dia */
     r=await montar(p,{pedido:"trabalho"});const usado=cods(r.principal);
     await p.click(".lk-bar .btn:not(.ghost)");await p.waitForFunction(()=>state.looks.some(l=>l.usadoEm===today()&&l.kind==="look"));
@@ -182,7 +195,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await limparHistorico(p);
     /* Rodízio: com camisas de trabalho descansando, a que está há mais tempo parada é preferida */
     await p.evaluate(async()=>{for(const [i,c] of ["C1","C2"].entries()){await state.col.doc("look_rod"+i).set({kind:"look",pecas:[c,"P3","S2","A4","K1","A1"],ocasiao:"trabalho",porque:"",criadoEm:new Date().toISOString(),usadoEm:today(-1-i),favorito:false})}});
-    await p.waitForTimeout(300);r2=await montar(p,{pedido:"trabalho",quando:"1"});
+    await p.waitForFunction(()=>["look_rod0","look_rod1"].every(id=>state.looks.some(l=>l._id===id)));r2=await montar(p,{pedido:"trabalho",quando:"1"});
     confere(cods(r2.principal).includes("C3"),"rodízio: camisa parada há mais tempo (C3)",cods(r2.principal).join());
     await p.click('.qchip[data-q="0"]');
 
@@ -266,6 +279,14 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];
     r=await montar(p,{pedido:"passeio"});
     confere(/sem cr[eé]dito/i.test(await p.textContent("#lookStatus")),"IA: sem crédito avisa");
+    /* Resposta que não é JSON: aviso de formato com o texto que veio; resposta cortada pelo tamanho: aviso próprio */
+    const malaIA=async resp=>{filaIA=[resp];await p.evaluate(()=>{$("#vg-dest").value="Cidade Exemplo";$("#vg-dias").value="2";$("#vg-temp").value="24";$("#vg-ida").value="";$("#vg-status").textContent="";$("#vg-montar").click()});
+      await p.waitForFunction(()=>/formato|cortada|Não foi possível/.test(document.querySelector("#vg-status").textContent),null,{timeout:15000}).catch(()=>{});
+      return {txt:await p.textContent("#vg-status"),ver:await p.evaluate(()=>!!document.querySelector("#vg-status details")&&document.querySelector("#vg-status details").textContent)}};
+    let rj=await malaIA("Desculpe, não consigo montar a mala agora.");
+    confere(/formato/.test(rj.txt)&&/Ver o que o assessor respondeu/.test(rj.ver||"")&&/Desculpe/.test(rj.ver||""),"IA: resposta fora do formato avisa e mostra o que veio",rj.txt);
+    rj=await malaIA({cortada:'{"pecas":["C1","P1"],"dias":[{"titulo":"Dia 1","pecas":["C1"'});
+    confere(/longa demais e foi cortada/.test(rj.txt),"IA: resposta cortada pelo tamanho tem aviso próprio",rj.txt);
     /* XSS: texto da IA aparece como texto */
     filaIA=[{...lookIA(["C5","B1","S3"],["C8","P4","S3"]),principal:{pecas:["C5","B1","S3"],porque:'<img src=x onerror="window.__xss=1">Use solto.'}}];
     r=await montar(p,{pedido:"passeio"});
@@ -380,11 +401,11 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
       try{await montar(undefined,anterior?{novo:true,regras:true}:{regras:true})}finally{Regras.montarLook=o}return d},[ped,anterior]);
     await p.evaluate(async()=>{const l=(id,pecas,d)=>state.col.doc(id).set({kind:"look",pecas,ocasiao:"passeio",porque:"",criadoEm:new Date().toISOString(),usadoEm:d,favorito:false});
       await l("look_dv1",["V1","S3"],today(-4));await l("look_dj1",["J1","C4","S3"],today(-3))});
-    await p.waitForTimeout(300);let dF=await dispF("passeio no parque");
+    await p.waitForFunction(()=>["look_dv1","look_dj1"].every(id=>state.looks.some(l=>l._id===id)));let dF=await dispF("passeio no parque");
     confere(dF&&dF.includes("V1")&&!dF.includes("J1"),"descanso: vestido usado há 4 dias volta; saia usada há 3 dias descansa",String(dF));
     await limparHistorico(p);
     await p.evaluate(async()=>{for(const [i,d] of [-4,-5,-6].entries())await state.col.doc("look_rv"+i).set({kind:"look",pecas:["J9","C4","S3"],ocasiao:"passeio",porque:"",criadoEm:new Date().toISOString(),usadoEm:today(d),favorito:false})});
-    await p.waitForTimeout(300);dF=await dispF("passeio no parque");
+    await p.waitForFunction(()=>[0,1,2].every(i=>state.looks.some(l=>l._id==="look_rv"+i)));dF=await dispF("passeio no parque");
     confere(dF&&!dF.includes("J9")&&dF.includes("J1")&&dF.includes("J2"),"rodízio: saia usada em 3 dias da semana anterior fica de fora",String(dF));
     await limparHistorico(p);
     dF=await dispF("passeio no parque",{principal:{pecas:["V9","S3"],porque:""},alternativa:{pecas:["C4","J1","S3"],porque:""}});

@@ -18,11 +18,11 @@ const IA=(()=>{
     try{const k=await Dados.config.get(PROVS[prov].cfg);chave=typeof k==="string"?k:""}catch{chave=""}return !!chave}
   const ativa=()=>!!chave;
   const provedor=()=>prov;
-  const formatoOk=(k,p=prov)=>PROVS[p].re.test(String(k||"").trim());
+  const formatoOk=k=>PROVS[prov].re.test(String(k||"").trim());
   /* Trocar de fornecedor: a chave de cada um fica guardada à parte */
   async function usar(p){if(!PROVS[p])return;prov=p;await Dados.config.set("ia_provedor",p);await carregar()}
-  async function salvar(k,p=prov){k=String(k||"").trim();if(!formatoOk(k,p))throw {code:"formato"};await Dados.config.set(PROVS[p].cfg,k);if(p===prov)chave=k}
-  async function apagar(p=prov){await Dados.config.delete(PROVS[p].cfg);if(p===prov)chave=""}
+  async function salvar(k){k=String(k||"").trim();if(!formatoOk(k))throw {code:"formato"};await Dados.config.set(PROVS[prov].cfg,k);chave=k}
+  async function apagar(){await Dados.config.delete(PROVS[prov].cfg);chave=""}
   const cab=k=>({"content-type":"application/json","x-api-key":k||chave,"anthropic-version":VERSAO_API,"anthropic-dangerous-direct-browser-access":"true"});
 
   /* Erros com os mesmos códigos que o app já tratava (not_granted, rate_limited, invalid_json, cancelled) */
@@ -146,14 +146,14 @@ const IA=(()=>{
   }
   async function json(prompt,opts){
     const r=await texto(prompt,opts);const v=lerJson(r.texto);
-    if(v===undefined)throw {code:"invalid_json",text:r.texto,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
+    if(v===undefined)throw {code:"invalid_json",text:r.texto,cortada:!!r.cortada,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
     if(opts&&opts.comFontes)return {valor:v,fontes:r.fontes};
     return v;
   }
   /* Testar: lista de modelos (não gera texto, não custa tokens) */
-  async function testar(k,p=prov){
-    k=String(k||(p===prov?chave:"")||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
-    if(p==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com o Google. Confira a internet."}}
+  async function testar(k){
+    k=String(k||chave||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
+    if(prov==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com o Google. Confira a internet."}}
       if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}
       /* Teste completo: uma resposta curtinha do modelo (gratuito), para conferir a chave e o modelo de verdade */
       const {j,modelo}=await gerarGemini(k,{contents:[{role:"user",parts:[{text:'Responda só com o JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:200,thinkingConfig:{thinkingLevel:"low"}}},{limiteMs:60000});
