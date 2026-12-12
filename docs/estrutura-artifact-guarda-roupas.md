@@ -17,7 +17,6 @@ Resultado: teste comparativo idêntico ao original.
 
 ## Para depois
 
-- As mesmas melhorias que ficaram para depois no Personal Stylist (mensagens de erro da IA, JSON inválido, `catch{}` vazios), onde existirem aqui.
 
 ## Feito depois
 
@@ -25,3 +24,8 @@ Resultado: teste comparativo idêntico ao original.
 - Ao publicar o arquivo sem a casca, o servidor de artifacts a recoloca quando a versão anterior tinha esse estilo-base; para tirar de vez, é preciso editar a página publicada e apagar o primeiro bloco de estilo (edit_version).
 - 12/12/2026, decisão do usuário: os avisos dizem "Recarregue o app", e não "Recarregue a página". Mudaram o aviso de assessor indisponível do Montar look (agora usa `SEM_ASSESSOR`, como os outros dois), "Não foi possível ler os dados (…)", "Não foi possível iniciar o app" e "Sem autorização para consultar o Claude. Recarregue o app para autorizar." Versão publicada `1797107051-9406`. Teste comparativo: só esses textos mudaram.
 - Também a Ajuda (item sobre negar o acesso ao Claude): "Recarregue o app para autorizar de novo." Versão publicada `1797107087-6e2f`; não sobrou nenhum "Recarregue a página" no artifact.
+- 12/12/2026: melhorias do Personal Stylist aplicadas onde existiam (versão publicada `1797107990-e804`):
+  - Gravações que falhavam sem aviso agora avisam: "fora hoje", correção e aprendizado sugeridos pela IA (nos avisos do look) e o par do terno.
+  - Mensagens de erro da IA: look e mala usam uma tabela só (`MSG_IA` e `msgErroIA`, no lugar da tabela do look e de `msgErroMala`). Único texto que mudou, com o ok do usuário: na mala, falta de autorização passa a dizer "Sem autorização para consultar o Claude. Recarregue o app para autorizar.", como no Montar look.
+  - Leitura da resposta da IA: o artifact já usava um lugar só (`jsonDoAssessor`); nada a fazer.
+  - Teste comparativo: cenário novo que simula gravações falhando. Antes não aparecia nada; agora aparecem os quatro avisos. Fora isso, só o texto da mala mudou.
