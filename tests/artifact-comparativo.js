@@ -14,7 +14,8 @@ function simulador(cfg){
   const copia=v=>v==null?v:JSON.parse(JSON.stringify(v));
   const snap=()=>({metadata:{fromCache:false},docs:[...docs].map(([id,v])=>({id,exists:true,data:()=>copia(v)}))});
   const avisar=()=>setTimeout(()=>ouv.forEach(o=>o.ok(snap())),0);
-  const col={doc:id=>({get:async()=>({id,exists:docs.has(id),data:()=>copia(docs.get(id))}),set:async v=>{docs.set(id,copia(v));avisar()},delete:async()=>{docs.delete(id);avisar()}}),
+  window.__falhaSet=new Set();/* ids cuja gravação falha (aparelho sem espaço, por exemplo) */
+  const col={doc:id=>({get:async()=>({id,exists:docs.has(id),data:()=>copia(docs.get(id))}),set:async v=>{if(window.__falhaSet.has(id))throw new Error("sem espaço");docs.set(id,copia(v));avisar()},delete:async()=>{docs.delete(id);avisar()}}),
     get:async()=>snap(),onSnapshot:(ok,erro)=>{const o={ok,erro};ouv.add(o);avisar();return ()=>ouv.delete(o)}};
   window.__docs=()=>Object.fromEntries([...docs].map(([k,v])=>[k,copia(v)]));
   const sample=cfg.semIA?null:{limits:async()=>({images:{maxCount:5}}),json:async(prompt,opts)=>{window.__log.push({ia:String(prompt),opts:copia(opts)});const x=window.__fila.shift();if(x===undefined)throw {code:"invalid_json",text:"",message:"fila vazia"};if(x&&x.__erro)throw x.__erro;return copia(x)}};
@@ -74,6 +75,14 @@ const limpa=x=>JSON.parse(JSON.stringify(x).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g,
     await p.evaluate(()=>{window.__fila=[{principal:{pecas:["K1","C1","P1","S1","A1"],porque:"Camisa para dentro."},alternativa:{pecas:["K1","C2","P3","S1","A1"],porque:"Blazer aberto."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]}]});
     await p.fill("#ocasiao","trabalho amanhã");await p.click("#montarBtn");
     await ocioso(p);x.r.status=await tela(p,"#lookStatus");x.r.saida=await tela(p,"#lookOut");await fim(x)}
+  /* 7. Gravações que falham: indisponível de hoje, correção, aprendizado e par do terno */
+  {const x=await abrir("falhas",{});const p=x.p;const lk=(a,b)=>({principal:{pecas:a,porque:"Camisa para dentro."},alternativa:{pecas:b,porque:"Blazer aberto."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]});
+    await p.evaluate(f=>{window.__fila=f},[lk(["C2","P3","S1"],["C1","P4","S2"]),{...lk(["C1","P3","S1"],["C3","P4","S2"]),indisponiveis:["C2"],correcoes:[{code:"P3",cor:"cáqui-claro"}],aprendizado:"prefere calça chino no passeio"}]);
+    await p.fill("#ocasiao","passeio no parque");await p.click("#montarBtn");await ocioso(p);
+    await p.evaluate(()=>{window.__falhaSet=new Set(["fora_hoje","perfil","peca_P3"]);montar("a C2 está na lavanderia")});await ocioso(p);
+    x.r.look=await tela(p,"#lookOut");
+    await p.evaluate(()=>{window.__falhaSet=new Set(["peca_P1"]);openPeca(byCode("K1"))});await p.selectOption("#pd-par","P1");await p.click("#pd-save");await ocioso(p);
+    x.r.par=await tela(p,"#addStatus").catch(()=>"");await fim(x)}
   /* 6. Sem o assessor: avisos */
   {const x=await abrir("semIA",{semIA:true});const p=x.p;x.r.aviso=await tela(p,"#globalNotice").catch(()=>"");
     await p.click('nav button[data-tab="viagem"]').catch(()=>{});await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-dias","2");await p.click("#vg-montar");x.r.vg=await tela(p,"#vg-status");
