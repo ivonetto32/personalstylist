@@ -3,6 +3,9 @@
    o app lê o JSON, confere e só grava com um toque do usuário. */
 "use strict";
 const IA=(()=>{
+  /* Textos dos erros iguais nos dois fornecedores: o app mostra a mensagem do próprio erro */
+  const MSG={rede:"Não foi possível falar com o serviço de IA. Confira a internet.",timeout:"A IA demorou demais para responder. Tente de novo ou monte por regras.",
+    sobrecarga:"O serviço de IA está sobrecarregado agora. Tente daqui a pouco ou monte por regras.",recusa:"A IA recusou este pedido. Reformule ou monte por regras."};
   const URL_API="https://api.anthropic.com/v1/messages",URL_MODELOS="https://api.anthropic.com/v1/models?limit=1";
   const VERSAO_API="2026-10-21";
   /* default: pedidos de trabalho, viagem, eventos e ajustes; quick: pedidos simples do dia a dia e o teste da chave */
@@ -18,19 +21,19 @@ const IA=(()=>{
     try{const k=await Dados.config.get(PROVS[prov].cfg);chave=typeof k==="string"?k:""}catch{chave=""}return !!chave}
   const ativa=()=>!!chave;
   const provedor=()=>prov;
-  const formatoOk=(k,p=prov)=>PROVS[p].re.test(String(k||"").trim());
+  const formatoOk=k=>PROVS[prov].re.test(String(k||"").trim());
   /* Trocar de fornecedor: a chave de cada um fica guardada à parte */
   async function usar(p){if(!PROVS[p])return;prov=p;await Dados.config.set("ia_provedor",p);await carregar()}
-  async function salvar(k,p=prov){k=String(k||"").trim();if(!formatoOk(k,p))throw {code:"formato"};await Dados.config.set(PROVS[p].cfg,k);if(p===prov)chave=k}
-  async function apagar(p=prov){await Dados.config.delete(PROVS[p].cfg);if(p===prov)chave=""}
+  async function salvar(k){k=String(k||"").trim();if(!formatoOk(k))throw {code:"formato"};await Dados.config.set(PROVS[prov].cfg,k);chave=k}
+  async function apagar(){await Dados.config.delete(PROVS[prov].cfg);chave=""}
   const cab=k=>({"content-type":"application/json","x-api-key":k||chave,"anthropic-version":VERSAO_API,"anthropic-dangerous-direct-browser-access":"true"});
 
   /* Erros com os mesmos códigos que o app já tratava (not_granted, rate_limited, invalid_json, cancelled) */
   function erroHttp(st,corpo){
     const tipo=corpo&&corpo.error&&corpo.error.type;
     if(st===401||st===403)return {code:"not_granted",msg:"A chave da API foi recusada. Confira em Configurações."};
-    if(st===429)return {code:"rate_limited",msg:"Muitas consultas seguidas. Espere um minuto."};
-    if(st===529||tipo==="overloaded_error")return {code:"overloaded",msg:"O serviço da Anthropic está sobrecarregado agora."};
+    if(st===429)return {code:"rate_limited",msg:"Muitas consultas seguidas. Espere um minuto e tente de novo."};
+    if(st===529||tipo==="overloaded_error")return {code:"overloaded",msg:MSG.sobrecarga};
     if(st===400&&/credit|billing|balance/i.test(String(corpo&&corpo.error&&corpo.error.message||"")))return {code:"sem_credito",msg:"A conta da chave está sem crédito. Confira no Console da Anthropic."};
     return {code:"http_"+st,msg:"A Anthropic respondeu com erro ("+st+")."};
   }
@@ -64,11 +67,11 @@ const IA=(()=>{
       let r;const lim=comLimite({...opts,limiteMs:opts.limiteMs||(opts.pesquisa?240000:180000)});j=null;
       try{r=await fetch(URL_API,{method:"POST",headers:h,body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
         try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
-      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:"Não foi possível falar com a Anthropic (sem conexão?)."}}
+      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:MSG.rede}}
       lim.fim();
       if(!r.ok){const e=erroHttp(r.status,j);if(opts.pesquisa&&r.status===400&&e.code!=="sem_credito")e.code="pesquisa_indisponivel";throw e}
       if(!j||!Array.isArray(j.content))throw {code:"invalid_json",text:"",message:"resposta vazia"};
-      if(j.stop_reason==="refusal")throw {code:"refusal",msg:"A Anthropic recusou este pedido."};
+      if(j.stop_reason==="refusal")throw {code:"refusal",msg:MSG.recusa};
       j.content.forEach(b=>{if(b&&b.type==="text"&&typeof b.text==="string")t+=b.text;
         if(b&&b.type==="web_search_tool_result"&&Array.isArray(b.content))b.content.forEach(x=>{if(x&&typeof x.url==="string"&&/^https:\/\//.test(x.url))fontes.push({titulo:String(x.title||"").slice(0,120),url:x.url.slice(0,300)})})});
       if(j.stop_reason!=="pause_turn")break;
@@ -85,7 +88,7 @@ const IA=(()=>{
     if(st===401||st===403||/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(m+stt+razao))
       return {code:"not_granted",detalhe,msg:"A chave do Gemini foi recusada. Confira se copiou a chave inteira: no AI Studio, abra a chave e use “Copy key” (a lista mostra só um pedaço). Se continuar, crie uma chave nova."};
     if(st===429||stt==="RESOURCE_EXHAUSTED")return {code:"rate_limited",detalhe,msg:"Limite gratuito do Gemini atingido. Espere um minuto (ou, se for o limite do dia, até amanhã)."};
-    if(st>=500)return {code:"overloaded",detalhe,msg:"O Gemini está sobrecarregado agora."};
+    if(st>=500)return {code:"overloaded",detalhe,msg:MSG.sobrecarga};
     return {code:"http_"+st,detalhe,msg:"O Gemini respondeu com erro ("+detalhe+")."};
   }
   const esperar=ms=>new Promise(r=>setTimeout(r,ms));
@@ -93,7 +96,7 @@ const IA=(()=>{
   function comLimite(opts){const ctl=new AbortController();let estourou=false;
     const t=setTimeout(()=>{estourou=true;ctl.abort()},opts.limiteMs||120000);
     if(opts.signal){if(opts.signal.aborted)ctl.abort();else opts.signal.addEventListener("abort",()=>ctl.abort(),{once:true})}
-    return {signal:ctl.signal,fim:()=>clearTimeout(t),erro:e=>estourou?{code:"timeout",msg:"A IA demorou demais para responder."}:(e&&e.name==="AbortError"?{code:"cancelled"}:null)}}
+    return {signal:ctl.signal,fim:()=>clearTimeout(t),erro:e=>estourou?{code:"timeout",msg:MSG.timeout}:(e&&e.name==="AbortError"?{code:"cancelled"}:null)}}
   /* Modelos gratuitos, em ordem de preferência: se o Google recusar um (fora da conta ou fora da faixa gratuita), tenta o seguinte
      e lembra o que funcionou neste aparelho */
   const GEM_RESERVA=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3-flash"];
@@ -109,7 +112,7 @@ const IA=(()=>{
       const modelo=fila[i];const lim=comLimite(opts);let r,j=null;
       try{r=await fetch(GEMINI.url(modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":k},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
         try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
-      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:"Não foi possível falar com o Gemini (sem conexão?)."}}
+      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:MSG.rede}}
       lim.fim();
       if(r.ok){if(modelo!==gemModelo){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
       ultimo=erroGemini(r.status,j);
@@ -131,10 +134,10 @@ const IA=(()=>{
     const corpo={contents:[{role:"user",parts}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:16000}};
     if(opts.modelTier==="quick"||opts.pensar==="low")corpo.generationConfig.thinkingConfig={thinkingLevel:"low"};
     const {j,modelo}=await gerarGemini(chave,corpo,opts);
-    if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:"O Gemini recusou este pedido."};
+    if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:MSG.recusa};
     const c=j&&Array.isArray(j.candidates)&&j.candidates[0];
     if(!c)throw {code:"invalid_json",text:"",message:"resposta vazia"};
-    if(/SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/.test(String(c.finishReason||"")))throw {code:"refusal",msg:"O Gemini recusou este pedido."};
+    if(/SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/.test(String(c.finishReason||"")))throw {code:"refusal",msg:MSG.recusa};
     const t=((c.content&&c.content.parts)||[]).filter(p=>p&&typeof p.text==="string"&&!p.thought).map(p=>p.text).join("");
     return {texto:t,fontes:[],cortada:c.finishReason==="MAX_TOKENS",modelo,uso:j.usageMetadata||null};
   }
@@ -146,25 +149,24 @@ const IA=(()=>{
   }
   async function json(prompt,opts){
     const r=await texto(prompt,opts);const v=lerJson(r.texto);
-    if(v===undefined)throw {code:"invalid_json",text:r.texto,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
+    if(v===undefined)throw {code:"invalid_json",text:r.texto,cortada:!!r.cortada,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
     if(opts&&opts.comFontes)return {valor:v,fontes:r.fontes};
     return v;
   }
   /* Testar: lista de modelos (não gera texto, não custa tokens) */
-  async function testar(k,p=prov){
-    k=String(k||(p===prov?chave:"")||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
-    if(p==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com o Google. Confira a internet."}}
+  async function testar(k){
+    k=String(k||chave||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
+    if(prov==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:MSG.rede}}
       if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}
       /* Teste completo: uma resposta curtinha do modelo (gratuito), para conferir a chave e o modelo de verdade */
       const {j,modelo}=await gerarGemini(k,{contents:[{role:"user",parts:[{text:'Responda só com o JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:200,thinkingConfig:{thinkingLevel:"low"}}},{limiteMs:60000});
       const c=j&&j.candidates&&j.candidates[0];if(!c)throw {code:"invalid_json",msg:"O Gemini respondeu vazio ao teste."};
       return {modelo}}
-    let r;try{r=await fetch(URL_MODELOS,{headers:cab(k),credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:"Sem conexão com a Anthropic. Confira a internet."}}
+    let r;try{r=await fetch(URL_MODELOS,{headers:cab(k),credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:MSG.rede}}
     if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroHttp(r.status,j)}
     return true;
   }
-  /* Mesma interface do "sample" do artifact, para mexer pouco no resto do app */
-  /* Fotos por chamada no cadastro: menos no Gemini gratuito, para responder rápido e caber no limite por minuto */
-  const sample={json,limits:async()=>({images:{maxCount:prov==="gemini"?3:5}})};
-  return {carregar,ativa,provedor,usar,salvar,apagar,testar,formatoOk,sample,texto,json,MODELOS,GEMINI};
+  /* Fotos por chamada: menos no Gemini gratuito, para responder rápido e caber no limite por minuto */
+  const fotosPorChamada=()=>prov==="gemini"?3:5;
+  return {carregar,ativa,provedor,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
 })();

@@ -25,8 +25,7 @@ const Clima=(()=>{
     const u=GEO+"?"+new URLSearchParams({name:nome.trim().slice(0,60),count:"5",language:"pt",format:"json"});
     const j=await pegar(u);const lst=Array.isArray(j.results)?j.results:[];
     if(!lst.length)throw {code:"nao_achou",msg:`Não encontrei “${String(local).slice(0,60)}” na previsão. Confira a cidade em Meu estilo ou informe a temperatura.`};
-    const sem=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
-    const f=(dica&&lst.find(x=>[x.admin1,x.country,x.country_code].some(v=>sem(v).includes(sem(dica)))))||lst[0];
+    const f=(dica&&lst.find(x=>[x.admin1,x.country,x.country_code].some(v=>semAcento(v).includes(semAcento(dica)))))||lst[0];
     const lat=num(f.latitude),lon=num(f.longitude);if(lat==null||lon==null)throw {code:"formato",msg:"A busca da cidade veio incompleta."};
     return {lat,lon,nome:[txt(f.name),txt(f.admin1),txt(f.country)].filter(Boolean).join(", ")};
   }
@@ -41,7 +40,7 @@ const Clima=(()=>{
     const datas=Array.isArray(d.time)?d.time:[];
     /* Chance de chuva à noite: a maior entre 18 h e 6 h do dia seguinte */
     const hp={};(Array.isArray(h.time)?h.time:[]).forEach((t,i)=>{hp[String(t)]=num(h.precipitation_probability&&h.precipitation_probability[i])});
-    const noite=dia=>{let m=null;for(let k=18;k<30;k++){const dd=k<24?dia:addDia(dia,1),hh=String(k%24).padStart(2,"0");const v=hp[dd+"T"+hh+":00"];if(v!=null)m=Math.max(m??0,v)}return m};
+    const noite=dia=>{let m=null;for(let k=18;k<30;k++){const dd=k<24?dia:somarDias(dia,1),hh=String(k%24).padStart(2,"0");const v=hp[dd+"T"+hh+":00"];if(v!=null)m=Math.max(m??0,v)}return m};
     const dias=datas.map((dt,i)=>{const mx=num(d.temperature_2m_max&&d.temperature_2m_max[i]),mn=num(d.temperature_2m_min&&d.temperature_2m_min[i]);
       if(mx==null||mn==null)return null;const pc=num(d.precipitation_probability_max&&d.precipitation_probability_max[i]),vt=num(d.wind_speed_10m_max&&d.wind_speed_10m_max[i]),pn=noite(String(dt));
       return {date:String(dt).slice(0,10),longDisplayDate:longa(String(dt).slice(0,10)),
@@ -56,6 +55,5 @@ const Clima=(()=>{
       if(i0>=0)horas="Próximas horas: "+h.time.slice(i0,i0+12).map((t,k)=>`${String(t).slice(11,13)}h ${Math.round(num(h.temperature_2m[i0+k])??0)} °C (chuva ${num(h.precipitation_probability[i0+k])??0}%)`).join(", ")}
     return {dias,agora:[agora,horas].filter(Boolean).join("\n")};
   }
-  function addDia(iso,n){const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
-  return {buscarLugar,previsao,frase};
+  return {buscarLugar,previsao};
 })();

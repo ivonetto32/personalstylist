@@ -46,7 +46,7 @@ const Dados=(()=>{
       const c=s.openCursor();c.onsuccess=()=>{const k=c.result;if(k){out.push({id:String(k.key),data:k.value});k.continue()}};
       t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error)});
   }
-  function fazerSnap(docs){return {metadata:{fromCache:false},docs:docs.map(d=>({id:d.id,exists:true,data:()=>copia(d.data)}))}}
+  function fazerSnap(docs){return {docs:docs.map(d=>({id:d.id,exists:true,data:()=>copia(d.data)}))}}
 
   const col={
     doc(id){id=String(id);return {
@@ -73,8 +73,7 @@ const Dados=(()=>{
       await new Promise((res,rej)=>{const t=db.transaction("fotos","readonly"),s=t.objectStore("fotos");
         faltam.forEach(id=>{const r=s.get(id);r.onsuccess=()=>{if(r.result instanceof Blob&&!urls.has(id))urls.set(id,URL.createObjectURL(r.result))}});
         t.oncomplete=res;t.onerror=()=>rej(t.error)})},
-    url(id){return (id&&urls.get(id))||""},
-    async ids(){return (await tx("fotos","readonly",s=>s.getAllKeys())).map(String)}
+    url(id){return (id&&urls.get(id))||""}
   };
 
   /* Configurações só deste aparelho (chave da API, usos): fora do backup */

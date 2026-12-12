@@ -60,6 +60,11 @@ async function prepararRotas(ctx,externos){
         {type:"text",text:"Pesquisei. "},{type:"text",text:JSON.stringify(prox0)}],usage:{input_tokens:1,output_tokens:1}}})}
       const prox=filaIA.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
       if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
+      /* {rede:true}: conexão cai; {atraso:ms}: responde depois do limite de tempo do app */
+      if(prox.rede)return rt.abort("connectionfailed");
+      if(prox.atraso){await new Promise(r=>setTimeout(r,prox.atraso));try{await rt.fulfill({json:{}})}catch{}return}
+      /* {cortada:"texto"}: resposta interrompida pelo limite de tamanho */
+      if(typeof prox.cortada==="string")return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"max_tokens",content:[{type:"text",text:prox.cortada}],usage:{input_tokens:1,output_tokens:1}}});
       return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"end_turn",content:[{type:"text",text:typeof prox==="string"?prox:JSON.stringify(prox)}],usage:{input_tokens:1,output_tokens:1}}})}
     externos.push(u.href);return rt.abort()});
 }
@@ -92,7 +97,8 @@ const cods=l=>(l&&l.pecas)||[];
 /* Zera o histórico e a memória do pedido entre os cenários (looks usados, recusas, sugestões recentes) */
 async function limparHistorico(p){await p.evaluate(async()=>{const snap=await state.col.get();
   for(const d of snap.docs){const v=d.data();if(v.kind==="look"||["pedido","fora_hoje","sugestoes"].includes(d.id))await state.col.doc(d.id).delete()}
-  state.feitos=new Set();state.current=null;state.pedido=null});await p.waitForTimeout(200)}
+  state.feitos=new Set();state.current=null;state.pedido=null});
+  await p.waitForFunction(()=>!state.looks.length&&!state.foraHoje&&!state.sugestoes,null,{timeout:5000})}
 const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
 
 (async()=>{
@@ -173,6 +179,16 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cimaP(rp2)!==cimaP(rp),"Montar outro: troca a parte de cima ou a calça",cimaP(rp)+" vs "+cimaP(rp2));
     r2=await montar(p,{critica:"a C1 está na lavanderia"});
     confere(!cods(r2.principal).includes("C1"),"Ajustar: indisponível não entra");
+    /* Gravação que falha (aparelho sem espaço, por exemplo): o app avisa em vez de calar */
+    const falhaAo=ids=>p.evaluate(ids=>{const o=state.col.doc;window.__docOrig=o;state.col.doc=id=>{const d=o.call(state.col,id);return ids.includes(id)?{...d,set:async()=>{throw new Error("sem espaço")}}:d}},ids);
+    const voltaDoc=()=>p.evaluate(()=>{state.col.doc=window.__docOrig});
+    await falhaAo(["fora_hoje"]);r2=await montar(p,{critica:"a C2 está na lavanderia"});await voltaDoc();
+    confere(/Não foi possível salvar que C2 está fora/.test(await p.textContent("#lookOut")),"falha ao gravar: indisponível de hoje avisa",await p.textContent("#lookOut"));
+    await p.evaluate(()=>openPeca(byCode("K1")));await p.selectOption("#pd-par","P1");
+    await falhaAo([await p.evaluate(()=>byCode("P1")._id)]);await p.click("#pd-save");
+    await p.waitForFunction(()=>!document.querySelector("#pecaDlg").open);await voltaDoc();
+    confere(/não foi possível atualizar a outra peça do terno/.test(await p.textContent("#addStatus")),"falha ao gravar: par do terno avisa",await p.textContent("#addStatus"));
+    await p.evaluate(async()=>{await savePeca(byCode("K1"),{terno:""})});
     /* Usei hoje: as peças usadas descansam no mesmo dia */
     r=await montar(p,{pedido:"trabalho"});const usado=cods(r.principal);
     await p.click(".lk-bar .btn:not(.ghost)");await p.waitForFunction(()=>state.looks.some(l=>l.usadoEm===today()&&l.kind==="look"));
@@ -182,7 +198,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await limparHistorico(p);
     /* Rodízio: com camisas de trabalho descansando, a que está há mais tempo parada é preferida */
     await p.evaluate(async()=>{for(const [i,c] of ["C1","C2"].entries()){await state.col.doc("look_rod"+i).set({kind:"look",pecas:[c,"P3","S2","A4","K1","A1"],ocasiao:"trabalho",porque:"",criadoEm:new Date().toISOString(),usadoEm:today(-1-i),favorito:false})}});
-    await p.waitForTimeout(300);r2=await montar(p,{pedido:"trabalho",quando:"1"});
+    await p.waitForFunction(()=>["look_rod0","look_rod1"].every(id=>state.looks.some(l=>l._id===id)));r2=await montar(p,{pedido:"trabalho",quando:"1"});
     confere(cods(r2.principal).includes("C3"),"rodízio: camisa parada há mais tempo (C3)",cods(r2.principal).join());
     await p.click('.qchip[data-q="0"]');
 
@@ -249,10 +265,39 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>/endireitada|precisou girar/.test(document.querySelector("#addStatus").textContent),null,{timeout:20000});
     confere(/1 foto\(s\) endireitada/.test(await p.textContent("#addStatus"))&&enviados.length-nE===Math.ceil(nFotos/5)&&enviados[nE].model==="claude-haiku-5-5","Endireitar as fotos: 1 foto girada, consultas no modelo rápido",await p.textContent("#addStatus"));
     confere(await p.evaluate(async id=>{const b=await createImageBitmap(await Dados.fotos.blob(id));return b.width===48&&b.height===64},alvoG),"Endireitar: foto girada 180° mantém as medidas");
+    /* Sem crédito: Endireitar para no primeiro lote, em vez de tentar lote por lote */
+    filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];const nS=enviados.length;
+    await p.evaluate(()=>{document.querySelector("#addStatus").textContent=""});await p.click("#selMenu summary");await p.click("#selGirar");
+    await p.waitForFunction(()=>/não foram conferidas|precisou girar|endireitada/.test(document.querySelector("#addStatus").textContent),null,{timeout:20000});
+    confere(nFotos>5&&enviados.length-nS===1&&/não foram conferidas/.test(await p.textContent("#addStatus")),"Endireitar sem crédito: para no primeiro lote",String(enviados.length-nS));
+    /* Girar na ficha da peça: a foto nova (deitada) substitui a antiga, que é apagada */
+    const codG=await p.evaluate(()=>state.pieces.find(x=>x.assetId).code),antesG=await p.evaluate(c=>state.pieces.find(x=>x.code===c).assetId,codG);
+    await p.evaluate(c=>openPeca(state.pieces.find(x=>x.code===c)),codG);await p.click("#pd-rot90");
+    await p.waitForFunction(([c,a])=>state.pieces.find(x=>x.code===c).assetId!==a&&document.querySelector("#pd-title").textContent===c,[codG,antesG],{timeout:10000}).catch(()=>{});
+    confere(await p.evaluate(async([c,a])=>{const x=state.pieces.find(q=>q.code===c);const b=await createImageBitmap(await Dados.fotos.blob(x.assetId));
+      for(let i=0;i<20&&await Dados.fotos.blob(a);i++)await new Promise(r=>setTimeout(r,100));
+      return x.assetId!==a&&b.width===64&&b.height===48&&!(await Dados.fotos.blob(a))},[codG,antesG]),"Girar na ficha: a foto fica deitada e a antiga é apagada");
+    await p.click("#pd-close");
     /* sem crédito → mensagem e regras */
     filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];
     r=await montar(p,{pedido:"passeio"});
     confere(/sem cr[eé]dito/i.test(await p.textContent("#lookStatus")),"IA: sem crédito avisa");
+    /* Resposta que não é JSON: aviso de formato com o texto que veio; resposta cortada pelo tamanho: aviso próprio */
+    const malaIA=async resp=>{filaIA=[resp];await p.evaluate(()=>{$("#vg-dest").value="Cidade Exemplo";$("#vg-dias").value="2";$("#vg-temp").value="24";$("#vg-ida").value="";$("#vg-status").textContent="";$("#vg-montar").click()});
+      await p.waitForFunction(()=>/formato|cortada|Não foi possível|Espere|demorou/.test(document.querySelector("#vg-status").textContent),null,{timeout:15000}).catch(()=>{});
+      return {txt:await p.textContent("#vg-status"),ver:await p.evaluate(()=>!!document.querySelector("#vg-status details")&&document.querySelector("#vg-status details").textContent)}};
+    let rj=await malaIA("Desculpe, não consigo montar a mala agora.");
+    confere(/formato/.test(rj.txt)&&/Ver o que o assessor respondeu/.test(rj.ver||"")&&/Desculpe/.test(rj.ver||""),"IA: resposta fora do formato avisa e mostra o que veio",rj.txt);
+    rj=await malaIA({cortada:'{"pecas":["C1","P1"],"dias":[{"titulo":"Dia 1","pecas":["C1"'});
+    confere(/longa demais e foi cortada/.test(rj.txt),"IA: resposta cortada pelo tamanho tem aviso próprio",rj.txt);
+    /* Mensagens de erro: o mesmo texto em todas as telas */
+    rj=await malaIA({status:429,json:{type:"error",error:{type:"rate_limit_error",message:"rate"}}});
+    confere(/^Muitas consultas seguidas\. Espere um minuto e tente de novo\./.test(rj.txt),"IA: limite de consultas",rj.txt);
+    rj=await malaIA({rede:true});
+    confere(/^Não foi possível falar com o serviço de IA\. Confira a internet\./.test(rj.txt),"IA: sem conexão com o serviço",rj.txt);
+    await p.evaluate(()=>{const o=IA.json;window.__jsonOrigC=o;IA.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
+    rj=await malaIA({atraso:4000});await p.evaluate(()=>{IA.json=window.__jsonOrigC});
+    confere(/^A IA demorou demais para responder\. Tente de novo ou monte por regras\./.test(rj.txt),"IA: demora demais",rj.txt);
     /* XSS: texto da IA aparece como texto */
     filaIA=[{...lookIA(["C5","B1","S3"],["C8","P4","S3"]),principal:{pecas:["C5","B1","S3"],porque:'<img src=x onerror="window.__xss=1">Use solto.'}}];
     r=await montar(p,{pedido:"passeio"});
@@ -327,7 +372,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await ctx.close();
 
     /* ---------- 4b. Modo feminino ---------- */
-    log.push("Modo feminino");
+    log.push("Modo feminino");const nFem=enviados.length;
     ctx=await nav.newContext({serviceWorkers:"block"});await prepararRotas(ctx,externos);p=await novaPagina(ctx);
     await p.goto(URL_APP);await esperaPronto(p,"feminino");
     confere(await p.evaluate(()=>state.perfil.modo==="feminino"&&fem()),"primeira abertura: escolha do guarda-roupa feminino");
@@ -356,6 +401,27 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(/Dia de terno|reunião/i.test(await p.textContent("#lookOut"))||r.agenda.evento,"evento marcado vai para o contexto");
     r=await montar(p,{pedido:"academia"});
     confere(cods(r.principal).filter(c=>/^[CPBJVS]/.test(c)).every(c=>["C5","P3","S4"].includes(c))&&!cods(r.principal).some(c=>c[0]==="L"),"academia: peças de treino e sem bolsa",cods(r.principal).join());
+    /* Descanso no feminino: vestidos e saias descansam 4 dias depois de usados, entram no rodízio da semana e no Montar outro */
+    await limparHistorico(p);
+    await p.evaluate(async()=>{const nova=(code,nome)=>state.col.doc("peca_teste_"+code).set({kind:"peca",code,cat:code[0],nome,cor:"azul",tecido:"linho",estampa:"lisa",detalhe:"",formalidade:3,estacao:"todas",tribunal:false,obs:"",indisponivel:false,criadoEm:new Date().toISOString()});
+      await nova("V9","Vestido chemise");await nova("J9","Saia evasê")});
+    await p.waitForFunction(()=>!!byCode("V9")&&!!byCode("J9"));
+    /* Peças que chegam às regras (depois do descanso e do rodízio), com a ocasião, o dia e o look anterior dados */
+    const dispF=(ped,anterior)=>p.evaluate(async([ped,anterior])=>{$("#ocasiao").value=ped;$("#quando").value=today();if(anterior)state.current={...anterior,quando:today(),ocasiao:ped};
+      const o=Regras.montarLook;let d=null;Regras.montarLook=c=>{d=c.disp.map(x=>x.code);return o(c)};
+      try{await montar(undefined,anterior?{novo:true,regras:true}:{regras:true})}finally{Regras.montarLook=o}return d},[ped,anterior]);
+    await p.evaluate(async()=>{const l=(id,pecas,d)=>state.col.doc(id).set({kind:"look",pecas,ocasiao:"passeio",porque:"",criadoEm:new Date().toISOString(),usadoEm:d,favorito:false});
+      await l("look_dv1",["V1","S3"],today(-4));await l("look_dj1",["J1","C4","S3"],today(-3))});
+    await p.waitForFunction(()=>["look_dv1","look_dj1"].every(id=>state.looks.some(l=>l._id===id)));let dF=await dispF("passeio no parque");
+    confere(dF&&dF.includes("V1")&&!dF.includes("J1"),"descanso: vestido usado há 4 dias volta; saia usada há 3 dias descansa",String(dF));
+    await limparHistorico(p);
+    await p.evaluate(async()=>{for(const [i,d] of [-4,-5,-6].entries())await state.col.doc("look_rv"+i).set({kind:"look",pecas:["J9","C4","S3"],ocasiao:"passeio",porque:"",criadoEm:new Date().toISOString(),usadoEm:today(d),favorito:false})});
+    await p.waitForFunction(()=>[0,1,2].every(i=>state.looks.some(l=>l._id==="look_rv"+i)));dF=await dispF("passeio no parque");
+    confere(dF&&!dF.includes("J9")&&dF.includes("J1")&&dF.includes("J2"),"rodízio: saia usada em 3 dias da semana anterior fica de fora",String(dF));
+    await limparHistorico(p);
+    dF=await dispF("passeio no parque",{principal:{pecas:["V9","S3"],porque:""},alternativa:{pecas:["C4","J1","S3"],porque:""}});
+    confere(dF&&!dF.includes("V9")&&!dF.includes("J1")&&dF.includes("V1"),"Montar outro: o vestido e a saia do look anterior ficam de fora",String(dF));
+    await p.evaluate(async()=>{await state.col.doc("peca_teste_V9").delete();await state.col.doc("peca_teste_J9").delete();state.current=null});await p.waitForFunction(()=>!byCode("V9")&&!byCode("J9"));await limparHistorico(p);
     /* Mala feminina por regras */
     await p.click('nav button[data-tab="viagem"]');await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-dias","4");
     await p.selectOption("#vg-tipo","lazer");await p.selectOption("#vg-bag","mao");await p.click("#vg-montar");
@@ -385,6 +451,17 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     confere(/pesquisa na web não está disponível/.test(await p.textContent("#pf-tend-prev")),"tendências sem pesquisa na web: avisa e segue");
     pesquisaWeb=true;
+    /* Mala com a IA no feminino (montar e ajustar), para conferir o gênero dos pedidos abaixo */
+    const planoF=(a,b)=>({pecas:[...a,...b],dias:[{titulo:"Dia 1",tipo:"lazer",pecas:a,porque:"Vestido com sandália."},{titulo:"Dia 2",tipo:"lazer",pecas:b,porque:"Blusa para dentro da saia."}],dicas:"",faltas:"",excluir:[],incluir:[]});
+    filaIA=[planoF(["V1","S2","L1"],["C1","J1","S2","L1"]),planoF(["V1","S2","L2"],["C1","J1","S2","L2"])];
+    await p.evaluate(()=>{$("#vg-dest").value="Cidade Exemplo";$("#vg-dias").value="2";$("#vg-temp").value="24";$("#vg-ida").value="";$("#vg-tipo").value="lazer";$("#vg-montar").click()});
+    await p.waitForFunction(()=>state.viagem&&state.viagem.plano&&state.viagem.plano.length===2,null,{timeout:15000});
+    await p.evaluate(()=>replanMala("ajustar","troca a bolsa L1 pela L2"));await p.waitForFunction(()=>state.viagem&&state.viagem.pecas.includes("L2"),null,{timeout:15000}).catch(()=>{});
+    await p.evaluate(()=>apagarMala());await p.waitForFunction(()=>!state.viagem);
+    /* Gênero: no feminino, nenhum pedido à IA fala em homem, masculino, ele ou dele */
+    const pedidosF=enviados.slice(nFem).map(c=>(c.messages||[]).flatMap(m=>Array.isArray(m.content)?m.content.filter(b=>b.type==="text").map(b=>b.text):[String(m.content)]).join("\n"));
+    const masc=pedidosF.map(t=>(t.match(/\b(homem|homens|masculin[oa]s?|ele|dele|Ele|Dele|DELE)\b/g)||[])).flat();
+    confere(pedidosF.length>=5&&!masc.length,"gênero: pedidos do feminino sem homem, masculino, ele ou dele ("+pedidosF.length+" pedidos)",masc.join(", "));
     /* Gemini gratuito */
     log.push("Gemini gratuito");
     await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
@@ -418,18 +495,21 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nA,{timeout:15000});
     confere(/FAILED_PRECONDITION: User location is not supported/.test(await p.textContent("#addStatus")),"Gemini: o motivo exato do Google aparece na tela",await p.textContent("#addStatus"));
     /* Cadastro com o Gemini: IA que não responde não trava a tela (limite de tempo), e depois "Identificar com a IA" completa */
-    await p.evaluate(()=>{const o=IA.sample.json;window.__jsonOrig=o;IA.sample.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
+    await p.evaluate(()=>{const o=IA.json;window.__jsonOrig=o;IA.json=(pr,op)=>o(pr,{...op,limiteMs:1500})});
     filaGem=[{atraso:4000,resp:[]}];
     await p.click('nav button[data-tab="pecas"]');const nAntes=await p.evaluate(()=>state.pieces.length);
     await p.setInputFiles("#fileIn",[{name:"g1.png",mimeType:"image/png",buffer:png([10,120,60])}]);
     await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nAntes,{timeout:15000});
     confere(/demorou demais/.test(await p.textContent("#addStatus"))&&/Identificar com a IA/.test(await p.textContent("#addStatus")),"Gemini: IA sem resposta não trava o cadastro (peça salva em Outros, com aviso)",await p.textContent("#addStatus"));
-    await p.evaluate(()=>{IA.sample.json=window.__jsonOrig});
+    await p.evaluate(()=>{IA.json=window.__jsonOrig});
     const gC=enviadosGem.length;
     filaGem=[[{categoria:"J",nome:"Saia jeans",cor:"azul",tecido:"jeans",estampa:"lisa",detalhe:"botões frontais",formalidade:2,estacao:"todas"}]];
     await p.click("#selMenu summary");await p.click("#selIdent");
     await p.waitForFunction(()=>/identificada/.test(document.querySelector("#addStatus").textContent),null,{timeout:15000});
-    confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Saia jeans"&&x.cat==="J"&&/^J\d+/.test(x.code))),"Identificar com a IA: a peça sem dados vira saia, com código J");
+    /* A mensagem sai logo depois de gravar; a lista da tela chega em seguida (leitura do banco) */
+    const saia=()=>state.pieces.some(x=>x.nome==="Saia jeans"&&x.cat==="J"&&/^J\d+/.test(x.code));
+    await p.waitForFunction(saia,null,{timeout:5000}).catch(()=>{});
+    confere(await p.evaluate(saia),"Identificar com a IA: a peça sem dados vira saia, com código J");
     confere(enviadosGem[gC]&&enviadosGem[gC].corpo.generationConfig.thinkingConfig&&enviadosGem[gC].corpo.generationConfig.thinkingConfig.thinkingLevel==="low","Gemini: identificação com raciocínio leve (mais rápida)");
     const lookF={principal:{pecas:["V1","S2","L1","A1","A3"],porque:"Destaque no brinco."},alternativa:{pecas:["C1","J1","S2","L1","A1","A5"],porque:"Blusa para dentro."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]};
     filaGem=[{status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"quota",details:[{"@type":"type.googleapis.com/google.rpc.RetryInfo",retryDelay:"1s"}]}}},lookF];
