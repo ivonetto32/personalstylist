@@ -63,7 +63,7 @@ Achados da conferência final (subagente, conferidos no código os três primeir
 
 ## Perguntas ao usuário [uso]
 
-- Rodízio: em `js/app.js` (descanso depois de usar) entram camisas, calças, bermudas, casacos e sapatos (`/^[CPBK]/` e `["C","P","B","K","S"]`), mas não vestidos (V) nem saias (J); em `js/regras.js` a alternativa evita repetir C, P, B, J e V. Vestidos e saias devem descansar como as calças (4 dias)?
+- ~~Rodízio de vestidos e saias~~: decidido em 12/12/2026 (ver Feito).
 - Previsão: a busca pede 16 dias (`js/clima.js`) e a Ajuda fala em "até cerca de duas semanas", mas um aviso diz "só cobre os próximos 15 dias".
 - Limite de sapatos na mala: escrito no pedido à IA (`BAG`) e nas regras (`limSap`); se mudar, muda nos dois.
 
@@ -86,3 +86,4 @@ Achados da conferência final (subagente, conferidos no código os três primeir
 - Bug de teste: "Identificar com a IA: a peça sem dados vira saia" falhava às vezes (2 de 5, também no código original) porque conferia a lista antes de a tela receber a peça gravada. Agora espera a peça.
 - Conferência final: `makeMic` (só inseria texto vazio) e a opção `cache:false` (a IA não lê) saíram; a lista de erros que interrompe os lotes ficou uma só (`PARA_LOTES`): sem crédito, Identificar e Endireitar param no primeiro lote em vez de chamar a IA lote por lote (teste novo; com a lista antiga eram 6 chamadas).
 - Teste novo: Girar na ficha deixa a foto deitada e apaga a antiga (não havia teste).
+- Decisão do usuário (12/12/2026): vestidos e saias descansam 4 dias depois de usados, como calças e bermudas (o vestido descansava 10, como as camisas), e entram no rodízio da semana e no Montar outro. Ajuda atualizada. Testes novos no modo feminino (vestido usado há 4 dias volta e saia usada há 3 dias descansa; saia usada em 3 dias da semana anterior fica de fora; Montar outro deixa de fora o vestido e a saia do look anterior), que falhavam com a regra antiga. `node tests/e2e.js`: 158 ok.

@@ -369,6 +369,27 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(/Dia de terno|reunião/i.test(await p.textContent("#lookOut"))||r.agenda.evento,"evento marcado vai para o contexto");
     r=await montar(p,{pedido:"academia"});
     confere(cods(r.principal).filter(c=>/^[CPBJVS]/.test(c)).every(c=>["C5","P3","S4"].includes(c))&&!cods(r.principal).some(c=>c[0]==="L"),"academia: peças de treino e sem bolsa",cods(r.principal).join());
+    /* Descanso no feminino: vestidos e saias descansam 4 dias depois de usados, entram no rodízio da semana e no Montar outro */
+    await limparHistorico(p);
+    await p.evaluate(async()=>{const nova=(code,nome)=>state.col.doc("peca_teste_"+code).set({kind:"peca",code,cat:code[0],nome,cor:"azul",tecido:"linho",estampa:"lisa",detalhe:"",formalidade:3,estacao:"todas",tribunal:false,obs:"",indisponivel:false,criadoEm:new Date().toISOString()});
+      await nova("V9","Vestido chemise");await nova("J9","Saia evasê")});
+    await p.waitForFunction(()=>!!byCode("V9")&&!!byCode("J9"));
+    /* Peças que chegam às regras (depois do descanso e do rodízio), com a ocasião, o dia e o look anterior dados */
+    const dispF=(ped,anterior)=>p.evaluate(async([ped,anterior])=>{$("#ocasiao").value=ped;$("#quando").value=today();if(anterior)state.current={...anterior,quando:today(),ocasiao:ped};
+      const o=Regras.montarLook;let d=null;Regras.montarLook=c=>{d=c.disp.map(x=>x.code);return o(c)};
+      try{await montar(undefined,anterior?{novo:true,regras:true}:{regras:true})}finally{Regras.montarLook=o}return d},[ped,anterior]);
+    await p.evaluate(async()=>{const l=(id,pecas,d)=>state.col.doc(id).set({kind:"look",pecas,ocasiao:"passeio",porque:"",criadoEm:new Date().toISOString(),usadoEm:d,favorito:false});
+      await l("look_dv1",["V1","S3"],today(-4));await l("look_dj1",["J1","C4","S3"],today(-3))});
+    await p.waitForTimeout(300);let dF=await dispF("passeio no parque");
+    confere(dF&&dF.includes("V1")&&!dF.includes("J1"),"descanso: vestido usado há 4 dias volta; saia usada há 3 dias descansa",String(dF));
+    await limparHistorico(p);
+    await p.evaluate(async()=>{for(const [i,d] of [-4,-5,-6].entries())await state.col.doc("look_rv"+i).set({kind:"look",pecas:["J9","C4","S3"],ocasiao:"passeio",porque:"",criadoEm:new Date().toISOString(),usadoEm:today(d),favorito:false})});
+    await p.waitForTimeout(300);dF=await dispF("passeio no parque");
+    confere(dF&&!dF.includes("J9")&&dF.includes("J1")&&dF.includes("J2"),"rodízio: saia usada em 3 dias da semana anterior fica de fora",String(dF));
+    await limparHistorico(p);
+    dF=await dispF("passeio no parque",{principal:{pecas:["V9","S3"],porque:""},alternativa:{pecas:["C4","J1","S3"],porque:""}});
+    confere(dF&&!dF.includes("V9")&&!dF.includes("J1")&&dF.includes("V1"),"Montar outro: o vestido e a saia do look anterior ficam de fora",String(dF));
+    await p.evaluate(async()=>{await state.col.doc("peca_teste_V9").delete();await state.col.doc("peca_teste_J9").delete();state.current=null});await p.waitForFunction(()=>!byCode("V9")&&!byCode("J9"));await limparHistorico(p);
     /* Mala feminina por regras */
     await p.click('nav button[data-tab="viagem"]');await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-dias","4");
     await p.selectOption("#vg-tipo","lazer");await p.selectOption("#vg-bag","mao");await p.click("#vg-montar");

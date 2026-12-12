@@ -1255,8 +1255,8 @@ async function montarLook(critica,opts){
   const trabGrav=!fem()&&(!vg||vgTrab)&&ehTrabalho($("#ocasiao").value.trim()||"dia de trabalho");
   /* Sapatos marcados para o trabalho não descansam nos pedidos de trabalho (podem repetir) */
   const sapLivre=p=>trabTrib&&p.cat==="S";
-  /* Descanso das peças (fora do modo viagem): camisas 10 dias e gravatas 7 (contando o próprio dia); calças, bermudas, casacos e sapatos 4 dias;
-     o look principal sugerido nos 2 dias anteriores também descansa (camisas, calças, bermudas e casacos), mesmo sem registro de uso */
+  /* Descanso das peças (fora do modo viagem): camisas 10 dias e gravatas 7 (contando o próprio dia); calças, bermudas, saias, vestidos, casacos e sapatos 4 dias;
+     o look principal sugerido nos 2 dias anteriores também descansa (camisas, calças, bermudas, saias, vestidos e casacos), mesmo sem registro de uso */
   const quandoBase=$("#quando").value||today();
   if(!vg){
     const janela=n=>{const a=somarDias(quandoBase,-n),b=somarDias(quandoBase,n);return d=>d>=a&&d<=b};
@@ -1267,9 +1267,9 @@ async function montarLook(critica,opts){
     const doLook=new Set(critica&&!novo&&lookAnterior?[...((lookAnterior.principal||{}).pecas||[]),...((lookAnterior.alternativa||{}).pecas||[])]:[]);
     const descansa0=p=>{if(doLook.has(p.code))return false;
       if(p.cat==="A")return subOf(p)==="Gravatas"&&uGrav.has(p.code);
-      if(p.cat==="C"||p.cat==="V")return uCam.has(p.code)||sugP.has(p.code);
+      if(p.cat==="C")return uCam.has(p.code)||sugP.has(p.code);
       if(p.cat==="S")return !sapLivre(p)&&uPeca.has(p.code);
-      if(["P","B","K","J"].includes(p.cat))return uPeca.has(p.code)||sugP.has(p.code);
+      if(["P","B","K","J","V"].includes(p.cat))return uPeca.has(p.code)||sugP.has(p.code);
       return false};
     const blzLivre=disp.some(p=>blz(p)&&!descansa0(p));
     const gravLivre=disp.some(p=>ehGravata(p)&&!descansa0(p));
@@ -1326,7 +1326,7 @@ async function montarLook(critica,opts){
     if(filtrado.length>=3&&tem("S")&&(tem("C")||tem("K"))&&(tem("P")||tem("B")))disp=filtrado;
   }
   /* Rodízio forçado (fora do modo viagem): peça usada em 3 dias diferentes da semana anterior descansa nesta montagem.
-     No Montar outro para o mesmo pedido, as peças de cima, calças, bermudas e casacos dos looks anteriores ficam de fora.
+     No Montar outro para o mesmo pedido, as peças de cima, calças, bermudas, saias, vestidos e casacos dos looks anteriores ficam de fora.
      Acessórios não entram na regra e cada grupo fica com pelo menos 2 opções (blazers contam à parte no trabalho). */
   if(!vg){
     const ini=somarDias(quandoBase,-6),dias={};
@@ -1335,10 +1335,10 @@ async function montarLook(critica,opts){
     state.looks.forEach(l=>usosDe(l).forEach(d=>{if(d>=ini&&d<quandoBase)(l.pecas||[]).forEach(c=>marca(c,d))}));
     const pecasDe=l=>l?[...((l.principal||{}).pecas||[]),...((l.alternativa||{}).pecas||[])]:[];
     const manter=new Set(critica&&!novo?pecasDe(lookAnterior):[]);
-    const outro=novo&&lookAnterior&&lookAnterior.quando===quandoBase&&semAcento(lookAnterior.ocasiao||"")===semAcento(ocasiao)?new Set(pecasDe(lookAnterior).filter(c=>/^[CPBK]/.test(c))):new Set();
+    const outro=novo&&lookAnterior&&lookAnterior.quando===quandoBase&&semAcento(lookAnterior.ocasiao||"")===semAcento(ocasiao)?new Set(pecasDe(lookAnterior).filter(c=>/^[CPBKJV]/.test(c))):new Set();
     const temTrib=ehTrabalho(ocasiao)&&disp.some(p=>p.tribunal);/* blazers de trabalho contam à parte */
     const conta=p=>!temTrib||p.tribunal;
-    const evita=p=>["C","P","B","K","S"].includes(p.cat)&&!sapLivre(p)&&!manter.has(p.code)&&(outro.has(p.code)||(dias[p.code]?dias[p.code].size:0)>=3);
+    const evita=p=>["C","P","B","J","V","K","S"].includes(p.cat)&&!sapLivre(p)&&!manter.has(p.code)&&(outro.has(p.code)||(dias[p.code]?dias[p.code].size:0)>=3);
     const grupo=p=>p.cat==="K"&&trabBlz&&blz(p)?"blz":p.cat;
     [...new Set(disp.map(grupo))].forEach(g=>{
       if(g==="A"||g==="O")return;
