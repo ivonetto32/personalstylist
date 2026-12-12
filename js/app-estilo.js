@@ -2,6 +2,8 @@
 
 /* Perfil */
 const PF=["modo","sobre","cidade","dress","estilo","cores","caimento","acessorios","biotipo","paleta","tendencias","aprendizados"];
+/* Perfil pronto para gravar: cópia do atual, sem o _id da tela */
+function copiaPerfil(){const v={...(state.perfil||{}),kind:"perfil"};delete v._id;return v}
 function fillPerfil(){PF.forEach(k=>$("#pf-"+k).value=state.perfil[k]||"");$("#pf-modo").value=fem()?"feminino":"masculino";if(!state.current)mostrarOnde()}
 /* O formulário acompanha o perfil salvo (inclusive mudanças feitas em outro aparelho), exceto enquanto está sendo editado */
 PF.forEach(k=>$("#pf-"+k).addEventListener("input",()=>{state.perfilDirty=true}));

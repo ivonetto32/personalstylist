@@ -161,8 +161,6 @@ function fecharDel(){state.selDel=null;state.dupPar=null;state.dupOrdem=null;$("
 /* Passa as fotos das peças pela IA em lotes (Identificar e Endireitar): o mesmo aviso sem chave, a mesma trava do botão +,
    o relógio e a parada quando a chave, o limite ou a conexão falham. perguntar(blobs) chama a IA; tratar(ps,blobs,info) usa a
    resposta; fim(motivo) escreve o resultado. umaVezPorFoto: a mesma foto em duas peças só vai uma vez (para não girar duas vezes). */
-/* Erros da IA que valem para todos os lotes seguintes: param o trabalho em vez de tentar lote por lote */
-const PARA_LOTES=["not_granted","sem_credito","rate_limited","offline","rede","cancelled"];
 async function fotosPelaIA({lista,semChave,vazia,rotulo,perguntar,tratar,fim,umaVezPorFoto}){
   selMenu.open=false;const st=$("#addStatus");st.classList.remove("hidden");
   if(!IA.ativa()){st.textContent=semChave;return}
@@ -324,9 +322,6 @@ $("#delGo").onclick=async()=>{
   addMsg(`${ok} peça${ok===1?"":"s"} excluída${ok===1?"":"s"}.`+(trocadas.length?" Os looks e a mala que usavam as repetidas passam a usar a peça que ficou.":"")+(falhas.length?" Não foi possível excluir: "+falhas.join(", ")+".":""));
 };
 $("#addBtn").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("#addBtn").click()}});
-/* Motivo curto de uma falha da IA, com o detalhe do serviço (sem a chave) para a pessoa poder informar */
-function motivoIA(e){const c=e&&e.code;const base=c==="not_granted"?"a chave da API foi recusada":c==="rate_limited"?"o limite de uso da IA foi atingido":c==="timeout"?"a IA demorou demais":c==="offline"||c==="rede"?"sem conexão":c==="invalid_json"?"a resposta veio fora do formato":"a IA não respondeu";
-  return base+(e&&e.detalhe?" — "+e.detalhe:"")}
 /* Gira uma foto (graus no sentido horário) e devolve outra, em JPEG */
 async function rotacionarBlob(blob,deg){
   const bmp=await createImageBitmap(blob);const w=bmp.width,h=bmp.height,side=deg%180!==0;
@@ -350,9 +345,6 @@ ${fem()?`categoria: C (blusa, camisa, camiseta, regata, top, cropped, body), P (
 formalidade: 1 (bem casual) a 5 (traje formal). estacao: verão, meia-estação, inverno ou todas.
 detalhe: o que distingue esta peça das parecidas no armário. Tudo em português do Brasil.${lacPrompt}`),{images:blobs,modelTier:"default",pensar:"low"});
 }
-/* Mostra os segundos passando enquanto a IA trabalha (a tela nunca parece travada) */
-async function comRelogio(el,txt,fn){const t0=Date.now();const upd=()=>{const s=Math.round((Date.now()-t0)/1000);el.textContent=txt+"… "+(s<5?"":s+" s")};upd();const iv=setInterval(upd,1000);
-  try{return await fn()}finally{clearInterval(iv)}}
 $("#fileIn").onchange=async e=>{
   const files=[...e.target.files];e.target.value="";if(!files.length)return;
   const st=$("#addStatus");st.classList.remove("hidden");$("#addBtn").classList.add("busy");

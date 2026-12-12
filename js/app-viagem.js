@@ -1,4 +1,4 @@
-/* Aba Viagem: regras do trabalho e do terno, mala, revisão e ajuste da mala */
+/* Aba Viagem: mala, revisão e ajuste da mala */
 
 /* Revisão da mala: rever looks com a mala atual, ou ajustar a mala a partir de um pedido */
 let vgBusy=false;
@@ -105,25 +105,8 @@ function normViagem(v){const L=a=>Array.isArray(a)?a:[];const o={...v};
   ["pecas","feitas","excluidas","incluidas","pecasPlano","retirar","previsao"].forEach(k=>{if(o[k]!=null)o[k]=L(o[k]).filter(x=>typeof x==="string")});
   o.plano=L(o.plano).filter(x=>x&&typeof x==="object").map(x=>({...x,pecas:L(x.pecas).filter(c=>typeof c==="string")}));
   o.feedbacks=L(o.feedbacks).filter(f=>f&&typeof f.texto==="string");return o}
-/* Regras do traje de trabalho e do terno, comuns ao Montar look e à viagem a trabalho */
+/* Tipos de viagem */
 const TIPOS_VG={lazer:"Lazer",trab:"Trabalho, expediente comum",trab_reun:"Trabalho, com reuniões ou eventos"};
-const ehBlazer=p=>!!p&&p.cat==="K"&&subOf(p)==="Blazers";
-const ehGravata=p=>!!p&&p.cat==="A"&&subOf(p)==="Gravatas";
-const livreTrib=p=>!!p&&(fem()?(p.cat==="A"||p.cat==="L"):p.cat==="A"&&["Cintos","Relógios","Óculos"].includes(subOf(p)));
-const okTribP=p=>!!p&&(!!p.tribunal||livreTrib(p));
-const REGRA_TERNO_M=`Peças que "formam terno com" outra são paletó e calça do mesmo terno. O paletó pode ir sozinho, com outras calças, quando a ocasião pedir algo menos formal. A calça do terno só entra no look junto com o próprio paletó: nunca com outro blazer nem sem paletó. Exceção: a calça marcada no inventário com "calça pode ir separada" (terno de algodão ou malha) também pode ir com outro blazer ou sem paletó, como uma chino.`;
-const regraTerno=()=>fem()?`Peças que "formam conjunto com" outra são partes do mesmo conjunto (por exemplo, blazer e calça ou saia): podem ir juntas, como conjunto, ou separadas, combinadas com outras peças.`:REGRA_TERNO_M;
-/* Peças fora da tendência: continuam disponíveis, com preferência pelas outras (só pedido à IA) */
-function regraTend(){return state.tendRev&&state.pieces.some(p=>foraTend(p))?" Peças com \"fora da tendência\" no inventário estão datadas: prefira as outras e use uma delas só se for claramente a melhor opção para a ocasião; nesse caso, diga no porque.":""}
-/* Pedidos simples do dia a dia: vão ao modelo rápido */
-const RE_SIMPLES=/academia|treino|muscula|corrida|caminhada|mercado|(?<!-)\bfeira\b|farm[aá]cia|padaria|barbeiro|cabeleireiro|m[eé]dico|dentista|consulta|exame|laborat[oó]rio|\bbanco\b|correio|lot[eé]rica/i;
-/* Registro de cada montagem (tempos, modelo, tentativas, motivos e correções), para medir: guarda as 40 últimas */
-function salvarDiag(d){if(!d||!state.col)return;try{d.total_ms=Date.now()-new Date(d.em).getTime();
-  const lista=[...((state.diagnostico&&Array.isArray(state.diagnostico.lista))?state.diagnostico.lista:[]),d].slice(-40);
-  state.diagnostico={kind:"diagnostico",lista};state.col.doc("diagnostico").set({kind:"diagnostico",lista}).catch(()=>{})}catch{}}
-const RE_SEM_BLZ=/\bsem\s+(o\s+)?(blazer|palet[oó])|\btir(a|ar|e)\s+o\s+(blazer|palet[oó])/i;
-/* Calças de terno que estão no look sem o próprio paletó */
-function calcaSemPaleto(codes){if(fem())return [];const s=new Set(codes);return codes.filter(c=>{const p=byCode(c);return !!p&&p.cat==="P"&&!!p.terno&&!p.ternoSep&&!s.has(p.terno)&&!!byCode(p.terno)})}
 /* Confere um look da viagem pelas regras; pool = peças que podiam entrar */
 function problemasLookVg(codes,tipo,pool,semBlz){
   const ps=codes.map(byCode).filter(Boolean),msgs=[],trab=tipo==="trabalho"||tipo==="terno";

@@ -2,9 +2,9 @@
    (e a VERSAO_APP de js/registro-sw.js). Rede primeiro para os arquivos do app (pega a versão nova sempre que há internet),
    cache como reserva (abre sem internet). Chamadas à Anthropic e à Open-Meteo nunca passam pelo cache. */
 "use strict";
-const VERSAO="2026.12.12-2";
+const VERSAO="2026.12.12-3";
 const CACHE="personal-stylist-"+VERSAO;
-const ARQUIVOS=["./","index.html","css/app.css","js/tema.js","js/comum.js","js/dados.js","js/ia.js","js/clima.js","js/regras.js","js/app-base.js","js/app-pecas.js","js/app-backup.js","js/app-look.js","js/app-viagem.js","js/app-salvos.js","js/app-config.js","js/app-estilo.js","js/app-inicio.js","js/registro-sw.js",
+const ARQUIVOS=["./","index.html","css/app.css","js/tema.js","js/comum.js","js/dados.js","js/ia.js","js/clima.js","js/regras.js","js/app-base.js","js/app-trabalho.js","js/app-ia.js","js/app-pecas.js","js/app-backup.js","js/app-look.js","js/app-viagem.js","js/app-salvos.js","js/app-config.js","js/app-estilo.js","js/app-inicio.js","js/registro-sw.js",
   "manifest.webmanifest","fonts/schibsted-grotesk-latin.woff2","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","icons/apple-touch-icon.png"];
 self.addEventListener("install",e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ARQUIVOS.map(u=>new Request(u,{cache:"reload"})))).then(()=>self.skipWaiting()));
