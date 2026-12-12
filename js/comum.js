@@ -1,4 +1,6 @@
-/* Ajudantes usados por mais de um arquivo do app (carregado antes de dados.js, ia.js, clima.js, regras.js e app.js) */
+/* Ajudantes usados por mais de um arquivo do app (carregado antes de dados.js, ia.js, clima.js, regras.js e dos js/app-*.js) */
+/* Lista sem repetições, na ordem em que aparecem */
+const uniq=a=>[...new Set(a)];
 "use strict";
 /* Texto em minúsculas e sem acento, para comparar palavras */
 const semAcento=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
