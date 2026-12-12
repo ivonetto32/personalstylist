@@ -1,7 +1,7 @@
 /* Aba Look: pedido, quando, onde, previsão, montagem do look e ações */
 
-/* Limites de Quando: hoje a 14 dias (o alcance da previsão); refeitos se o app passar da meia-noite aberto */
-function limitesQuando(){const q=$("#quando");q.min=today();q.max=today(14);if(!q.value||q.value<today())q.value=today();syncQuando()}
+/* Limites de Quando: até 16 dias, contando hoje (o alcance da previsão); refeitos se o app passar da meia-noite aberto */
+function limitesQuando(){const q=$("#quando");q.min=today();q.max=today(15);if(!q.value||q.value<today())q.value=today();syncQuando()}
 /* Quando: botões Hoje, Amanhã e Outra data (esta abre o calendário do celular) */
 function syncQuando(){const q=$("#quando");if(!q)return;const v=q.value||today(),k=v===today()?"0":v===today(1)?"1":"outra";
   document.querySelectorAll(".qchip").forEach(b=>{b.setAttribute("aria-pressed",b.dataset.q===k);if(b.dataset.q==="outra")b.textContent=k==="outra"?new Date(v+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"short",day:"numeric",month:"numeric"}):"Outra data"});
@@ -48,7 +48,7 @@ async function buscarPrevisao(local,quando){
   const r=await obterDias(local);
   const alvo=/^\d{4}-/.test(quando)?quando:today(quando==="amanha"?1:0);
   const d=r.dias.find(x=>x.date===alvo);
-  if(!d)throw{msg:r.salvo?"Sem conexão, e a previsão salva não cobre esta data.":"A previsão só cobre os próximos 15 dias."};
+  if(!d)throw{msg:r.salvo?"Sem conexão, e a previsão salva não cobre esta data.":"A previsão só cobre até 16 dias."};
   return `${local}${r.nome&&primeiroNome(r.nome)!==primeiroNome(local)?` (lugar encontrado: ${r.nome})`:""}, ${d.longDisplayDate||(quando==="amanha"?"amanhã":"hoje")}: ${linhaDia(d)}`+(r.salvo?` (previsão salva em ${fmtHora(r.obtidoEm)}, porque não houve conexão agora)`:"");
 }
 /* Condições de agora e próximas horas (só para pedidos de hoje): vêm junto com a previsão, sem nova consulta */
@@ -238,7 +238,7 @@ async function montarLook(critica,opts){
   const novo=!!(opts&&opts.novo);if(critica!=null)critica=String(critica).trim().slice(0,500)||undefined;
   const avisos=[];
   if(!critica){const q=$("#quando");const d=dataDoTexto($("#ocasiao").value);
-    if(d&&(q.value||today())===today()&&d!==today()&&d<=today(14)){q.value=d;avisos.push("Data ajustada para "+nomeDia(d)+", conforme o pedido. Se não for isso, mude o campo Quando.")}}
+    if(d&&(q.value||today())===today()&&d!==today()&&d<=today(15)){q.value=d;avisos.push("Data ajustada para "+nomeDia(d)+", conforme o pedido. Se não for isso, mude o campo Quando.")}}
   const vg=state.viagem&&state.viagem.ativa?state.viagem:null;
   let disp=state.pieces.filter(p=>vg?(vg.pecas||[]).includes(p.code):!p.indisponivel);
   /* Regra: traje para o trabalho sempre com blazer ou paletó, em expediente comum ou evento.

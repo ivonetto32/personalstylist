@@ -64,7 +64,7 @@ Achados da conferência final (subagente, conferidos no código os três primeir
 ## Perguntas ao usuário [uso]
 
 - ~~Rodízio de vestidos e saias~~: decidido em 12/12/2026 (ver Feito).
-- Previsão: a busca pede 16 dias (`js/clima.js`) e a Ajuda fala em "até cerca de duas semanas", mas um aviso diz "só cobre os próximos 15 dias".
+- ~~Previsão: 15 ou 16 dias~~: decidido em 12/12/2026 (ver abaixo).
 - Limite de sapatos na mala: escrito no pedido à IA (`BAG`) e nas regras (`limSap`); se mudar, muda nos dois.
 
 ## Casos especiais mantidos (regra de negócio)
@@ -99,3 +99,5 @@ Achados da conferência final (subagente, conferidos no código os três primeir
 - `genero()`: além de "de um homem" e "guarda-roupa masculino", troca todos os "ele", "dele", "Ele" e "DELE" do pedido (49 nos textos do app). Reescrever os pedidos com o gênero em cada ponto traria mais risco que benefício; no lugar, um teste vigia o risco real: no modo feminino, nenhum pedido enviado à IA (cadastro, look, tendências, mala e ajuste da mala, 10 pedidos) fala em homem, masculino, ele ou dele. Com a troca de "de um homem" desligada de propósito, o teste falha.
 - `js/app.js` (2.458 linhas) dividido por aba, em trechos seguidos e na mesma ordem: `app-base` (modos, categorias, usos, estado, abas, tema), `app-pecas`, `app-backup`, `app-look`, `app-viagem` (com a revisão da mala, que estava no meio do Look), `app-salvos`, `app-config`, `app-estilo` (perfil, tendências e Analisar por foto) e `app-inicio`, carregado por último: a inicialização e o embrulho de `renderPecas` e `renderViagem` chamam funções de todos os arquivos, e num arquivo só isso funcionava porque as funções eram içadas. `uniq` foi para `js/comum.js`. Um script confere que todas as linhas do arquivo antigo estão nos novos. Sem modo estrito, como antes. `node tests/e2e.js`: 166 ok, três rodadas.
 - Ainda misturado: `app-viagem.js` tem as regras do traje de trabalho e do terno, que valem também para o Montar look; `app-look.js` tem ajudantes da IA usados pela mala e pelas tendências (`jsonDoAssessor`, `msgErroIA`, `acoesRascunho`). Próximo passo, se quiser: um `app-ia.js` e um `app-regras-trabalho.js`.
+
+12/12/2026 — decisão do usuário: a previsão vale "até 16 dias" em todos os textos (a Open-Meteo devolve hoje e mais 15 dias). Mudaram o aviso do Montar look ("A previsão só cobre até 16 dias."), o aviso da mala ("…a previsão cobre só até 16 dias.") e a Ajuda (Outra data e Viagem). Para os textos valerem, os limites também foram para o 16º dia: a data do Montar look vai até hoje mais 15 dias (antes 14), a data citada no pedido também, e a mala só usa o clima típico quando a viagem começa depois do 16º dia (antes, depois do 15º). Testes novos: data máxima do Montar look, mala no 16º dia com previsão, mala depois dele com clima típico e aviso. Versão do cache 2026.12.12-2. `node tests/e2e.js`: 169 ok.

@@ -220,6 +220,15 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.evaluate(()=>replanMala("rever"));await p.waitForFunction(()=>!vgBusy);
     confere(await p.evaluate(()=>state.viagem.plano.every(d=>d.pecas.every(c=>state.viagem.pecas.includes(c)))),"Rever looks: só peças da mala");
     await p.evaluate(()=>apagarMala());await p.waitForFunction(()=>!state.viagem);
+    /* Alcance da previsão: até 16 dias, contando hoje (no Montar look e na mala) */
+    confere(await p.evaluate(()=>$("#quando").max===today(15)),"Quando: até 16 dias, contando hoje");
+    const malaEm=async off=>{await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-ida",hojeIso(off));await p.fill("#vg-dias","1");await p.fill("#vg-prog","");await p.selectOption("#vg-tipo","lazer");
+      await p.click("#vg-montar");await p.waitForFunction(()=>state.viagem&&state.viagem.plano&&state.viagem.plano.length,null,{timeout:20000});
+      const v=await p.evaluate(()=>state.viagem);await p.evaluate(()=>apagarMala());await p.waitForFunction(()=>!state.viagem);return v};
+    let vp=await malaEm(15);
+    confere((vp.previsao||[]).length===1&&!vp.prevNota,"mala no 16º dia: usa a previsão",JSON.stringify([vp.previsao,vp.prevNota]));
+    vp=await malaEm(16);
+    confere(!(vp.previsao||[]).length&&/previsão cobre só até 16 dias/.test(vp.prevNota||""),"mala depois do 16º dia: clima típico, com aviso",vp.prevNota);
 
     /* ---------- 4. Chave simulada ---------- */
     log.push("IA com chave simulada");

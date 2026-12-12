@@ -218,7 +218,7 @@ $("#vg-montar").onclick=async()=>{
   if(!temp&&ida){
     const diff=Math.round((new Date(ida+"T12:00:00")-new Date(today()+"T12:00:00"))/864e5);
     if(diff<0)prevNota="A data de ida já passou; usei o clima típico do destino.";
-    else if(diff>14)prevNota=`A viagem começa daqui a ${diff} dias, e a previsão cobre só as próximas duas semanas. Usei o clima típico do destino; remonte a mala na semana da viagem.`;
+    else if(diff>15)prevNota=`A viagem começa daqui a ${diff} dias, e a previsão cobre só até 16 dias. Usei o clima típico do destino; remonte a mala na semana da viagem.`;
     else{
       st.textContent="Consultando a previsão do tempo do destino…";
       try{const pv=await previsaoViagem(dest,ida,dias);prevLinhas=pv.linhas;climaDias=pv.climaDias;if(pv.cobertos<dias)prevNota=`A previsão cobre ${pv.cobertos} dos ${dias} dias; nos demais, usei o clima típico.`}
