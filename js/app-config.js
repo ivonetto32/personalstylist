@@ -29,6 +29,8 @@ function cfgModelos(t){const dl=$("#cfg-modelo-lista");if(!dl||!t||!Array.isArra
   t.modelos.forEach(id=>{const o=document.createElement("option");o.value=id;dl.append(o)})}
 const cfgModeloCampo=()=>{const b=$("#cfg-modelo-box");return b&&!b.classList.contains("hidden")?$("#cfg-modelo").value.trim():undefined};
 const cfgTestado=t=>t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":"";
+/* O teste mostra os segundos passando (nunca parece travado); o limite de tempo de cada chamada fica em js/ia.js */
+function testeComRelogio(txt,fn){cfgMsg(txt+"…");return comRelogio($("#cfg-key-status"),txt,fn)}
 function cfgMsg(t){const s=$("#cfg-key-status");s.textContent=t;s.classList.toggle("hidden",!t)}
 function abrirConfig(){
   $("#cfg-key").value="";cfgMsg("");$("#cfg-modelo-lista").textContent="";$("#cfg-usos").value=state.usosTxt||"";$("#cfg-usos-ok").classList.add("hidden");
@@ -42,12 +44,12 @@ $("#cfg-key-salvar").onclick=async()=>{
   const k=$("#cfg-key").value.trim(),mod=cfgModeloCampo();
   /* Outras IAs: com a chave já salva e o campo da chave vazio, Salvar troca só o modelo (depois de testá-lo) */
   if(!k&&mod!==undefined&&IA.ativa()){const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando o modelo…");
-    try{const t=await IA.testar("",mod);cfgModelos(t);await IA.definirModelo(t.modelo);cfgMsg("Modelo "+t.modelo+" salvo. Ele respondeu ao teste.")}
+    try{const t=await testeComRelogio("Testando o modelo",()=>IA.testar("",mod));cfgModelos(t);await IA.definirModelo(t.modelo);cfgMsg("Modelo "+t.modelo+" salvo. Ele respondeu ao teste.")}
     catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar o modelo.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
     finally{b.disabled=false;renderIaInfo()}return}
   if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza). Confira se copiou a chave inteira e cole de novo.":IA.info().formato+" Confira e cole de novo.");return}
   const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando a chave…");
-  try{const t=await IA.testar(k,mod);cfgModelos(t);await IA.salvar(k,t&&t.modelo&&mod!==undefined?t.modelo:undefined);$("#cfg-key").value="";cfgMsg("Chave válida e salva neste aparelho."+cfgTestado(t))}
+  try{const t=await testeComRelogio("Testando a chave",()=>IA.testar(k,mod));cfgModelos(t);await IA.salvar(k,t&&t.modelo&&mod!==undefined?t.modelo:undefined);$("#cfg-key").value="";cfgMsg("Chave válida e salva neste aparelho."+cfgTestado(t))}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
   finally{b.disabled=false;renderIaInfo()}
 };
@@ -55,7 +57,7 @@ $("#cfg-key-testar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();if(!k&&!IA.ativa()){cfgMsg("Cole a chave antes de testar.");return}
   if(k&&!IA.formatoOk(k)){cfgMsg(IA.info().formato);return}
   const b=$("#cfg-key-testar");b.disabled=true;cfgMsg("Testando…");
-  try{const t=await IA.testar(k,cfgModeloCampo());cfgModelos(t);
+  try{const t=await testeComRelogio("Testando",()=>IA.testar(k,cfgModeloCampo()));cfgModelos(t);
     if(t&&t.modelo&&$("#cfg-modelo")&&cfgModeloCampo()==="")$("#cfg-modelo").value=t.modelo;
     cfgMsg((k?"A chave funciona. Toque em Salvar chave para usá-la.":"A chave salva funciona.")+cfgTestado(t)+(t&&t.modelos&&t.modelos.length?" Toque no campo Modelo para ver os outros modelos da conta.":""))}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":""))}finally{b.disabled=false}
