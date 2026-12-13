@@ -150,21 +150,25 @@ const IA=(()=>{
      por dia; os Flash-Lite, 500): no limite de um, a consulta vai para o seguinte, sem trocar o preferido */
   const GEM_RESERVA=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3-flash-preview"];
   let gemModelo="";
-  async function modelosGemini(){if(!gemModelo){try{const m=await Dados.config.get("gemini_modelo");if(typeof m==="string"&&/^gemini-[\w.\-]+$/.test(m))gemModelo=m}catch{}}
-    return [...new Set([gemModelo,GEMINI.modelo,...GEM_RESERVA].filter(Boolean))]}
+  /* Pedidos só de texto (look, mala, ajustes, tendências): o Flash-Lite responde em poucos segundos e tem 500 consultas grátis
+     por dia; o 3.8 Flash, na faixa gratuita, levou de 36 a 112 s por look e tem só 20 por dia. Os pedidos com fotos (cadastro,
+     revisão das peças, Analisar por foto) continuam no modelo preferido, que enxerga melhor */
+  const GEM_TEXTO="gemini-3.5-flash-lite";
+  async function modelosGemini(texto){if(!gemModelo){try{const m=await Dados.config.get("gemini_modelo");if(typeof m==="string"&&/^gemini-[\w.\-]+$/.test(m))gemModelo=m}catch{}}
+    return [...new Set([texto?GEM_TEXTO:"",gemModelo,GEMINI.modelo,...GEM_RESERVA].filter(Boolean))]}
   const modeloRecusado=(st,j)=>{const m=String(j&&j.error&&j.error.message||"");return st===404||(st===400&&/model/i.test(m)&&/not found|not supported|is not available|no longer available|unsupported|does not exist/i.test(m))};
   const pensamentoRecusado=(st,j)=>st===400&&/thinking/i.test(String(j&&j.error&&j.error.message||""));
   /* Uma chamada generateContent com troca de modelo, ajuste do raciocínio e troca de modelo no limite gratuito
      (se todos estiverem no limite por minuto, espera uma vez, até 40 s) */
   async function gerarGemini(k,corpo,opts={}){
-    const fila=await modelosGemini();let i=0,esperou=false,ultimo=null,limite=null;
+    const fila=await modelosGemini(!!opts.soTexto);let i=0,esperou=false,ultimo=null,limite=null;
     for(let volta=0;volta<14&&i<fila.length;volta++){
       const modelo=fila[i];const lim=comLimite(opts);let r,j=null;
       try{r=await fetch(GEMINI.url(modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":k},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
         try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
       catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:MSG.rede}}
       lim.fim();
-      if(r.ok){if(modelo!==gemModelo&&!limite){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
+      if(r.ok){if(modelo!==gemModelo&&!limite&&!(opts.soTexto&&modelo===GEM_TEXTO)){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
       ultimo=erroGemini(r.status,j);
       if(modeloRecusado(r.status,j)){i++;continue}
       if(pensamentoRecusado(r.status,j)&&corpo.generationConfig&&corpo.generationConfig.thinkingConfig){delete corpo.generationConfig.thinkingConfig;continue}
@@ -190,7 +194,7 @@ const IA=(()=>{
     /* Raciocínio: baixo nos pedidos simples e no cadastro; médio nos demais (sem ajuste, o modelo pensa no máximo e demora bem mais).
        Modelo que não aceitar o ajuste: gerarGemini tira e refaz */
     corpo.generationConfig.thinkingConfig={thinkingLevel:opts.modelTier==="quick"||opts.pensar==="low"?"low":"medium"};
-    const {j,modelo}=await gerarGemini(chave,corpo,opts);
+    const {j,modelo}=await gerarGemini(chave,corpo,{...opts,soTexto:!(opts.images||[]).length});
     if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:MSG.recusa};
     const c=j&&Array.isArray(j.candidates)&&j.candidates[0];
     if(!c)throw {code:"invalid_json",text:"",message:"resposta vazia"};
