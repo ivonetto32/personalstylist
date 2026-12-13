@@ -201,6 +201,24 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>["look_rod0","look_rod1"].every(id=>state.looks.some(l=>l._id===id)));r2=await montar(p,{pedido:"trabalho",quando:"1"});
     confere(cods(r2.principal).includes("C3"),"rodízio: camisa parada há mais tempo (C3)",cods(r2.principal).join());
     await p.click('.qchip[data-q="0"]');
+    /* Todas as calças descansando: a parada há mais tempo volta, mas o aviso só aparece se ela entrar no look */
+    await limparHistorico(p);
+    await p.evaluate(async()=>{await state.col.doc("peca_teste_B9").set({kind:"peca",code:"B9",cat:"B",nome:"Bermuda de sarja",cor:"cinza",tecido:"sarja",estampa:"lisa",detalhe:"",formalidade:2,estacao:"todas",tribunal:false,obs:"dia a dia",indisponivel:false,criadoEm:new Date().toISOString()});
+      await state.col.doc("look_calcas").set({kind:"look",pecas:["P1","P2","P3","P4","P5"],ocasiao:"passeio",porque:"",criadoEm:new Date().toISOString(),usadoEm:today(-1),favorito:false})});
+    await p.waitForFunction(()=>!!byCode("B9")&&state.looks.some(l=>l._id==="look_calcas"));
+    /* Monta por regras e força a parte de baixo dos dois looks: "fora" usa a bermuda B9; "dentro" põe a P1 (a que volta) no principal */
+    const avisosVolta=modo=>p.evaluate(async modo=>{$("#ocasiao").value="passeio no parque";$("#quando").value=today();
+      const o=Regras.montarLook;let calcas=[];
+      Regras.montarLook=c=>{const r=o(c);calcas=c.disp.filter(x=>x.cat==="P").map(x=>x.code);
+        const baixo=(l,cod)=>({...l,pecas:[...l.pecas.filter(x=>!/^[PBK]/.test(x)),cod]});
+        r.principal=baixo(r.principal,modo==="dentro"?"P1":"B9");r.alternativa=baixo(r.alternativa,"B9");return r};
+      try{await montar(undefined,{regras:true})}finally{Regras.montarLook=o}
+      return {calcas,avisos:state.current.avisos.filter(a=>/em descanso; voltou/.test(a)),principal:state.current.principal.pecas}},modo);
+    let av=await avisosVolta("fora");
+    confere(av.calcas.join()==="P1"&&!av.principal.includes("P1")&&!av.avisos.length,"descanso: calça que volta sem entrar no look não gera aviso",JSON.stringify(av));
+    av=await avisosVolta("dentro");
+    confere(av.principal.includes("P1")&&av.avisos.length===1&&/voltou a P1, parada há mais tempo\.$/.test(av.avisos[0]),"descanso: calça que volta e entra no look gera o aviso",JSON.stringify(av));
+    await p.evaluate(async()=>{await state.col.doc("peca_teste_B9").delete();state.current=null});await p.waitForFunction(()=>!byCode("B9"));await limparHistorico(p);
 
     /* Mala por regras */
     log.push("Mala por regras");

@@ -206,6 +206,8 @@ async function montarLook(critica,opts){
   /* Descanso das peças (fora do modo viagem): camisas 10 dias e gravatas 7 (contando o próprio dia); calças, bermudas, saias, vestidos, casacos e sapatos 4 dias;
      o look principal sugerido nos 2 dias anteriores também descansa (camisas, calças, bermudas, saias, vestidos e casacos), mesmo sem registro de uso */
   const quandoBase=$("#quando").value||today();
+  /* Peças que voltaram do descanso: o aviso só aparece se a peça entrar no look (abaixo, depois de montado) */
+  const voltas=[];
   if(!vg){
     const janela=n=>{const a=somarDias(quandoBase,-n),b=somarDias(quandoBase,n);return d=>d>=a&&d<=b};
     const em9=janela(9),em6=janela(6),em3=janela(3),uCam=new Set(),uGrav=new Set(),uPeca=new Set(),ultimo={};
@@ -232,7 +234,7 @@ async function montarLook(critica,opts){
         if(cans.length===gr.length&&!["K","A","L"].includes(cat)){
           const volta=cans.slice().sort((a,b)=>(ultimo[a.code]||"0000").localeCompare(ultimo[b.code]||"0000")||a.code.localeCompare(b.code))[0];
           sai=cans.filter(p=>p!==volta);
-          avisos.push("Todas as peças de "+(CATS[cat]||CAT_TODAS[cat]).toLowerCase()+" para esta ocasião estão em descanso; voltou a "+volta.code+", parada há mais tempo.");
+          voltas.push({code:volta.code,cat});
         }
         const s=new Set(sai.map(p=>p.code));disp=disp.filter(p=>!s.has(p.code));
       });
@@ -477,6 +479,10 @@ Responda só com JSON neste formato:
         res[k].pecas=[...ps,esc];avisos.push("Incluí a gravata "+esc+" "+onde+" para levar junto. Confira se combina; se não, peça outra no Ajustar.")});
     }
     if(!res.principal.pecas.length)throw{code:"vazio"};
+    voltas.forEach(({code,cat})=>{
+      const noPrin=res.principal.pecas.includes(code),naAlt=res.alternativa.pecas.includes(code);
+      if(!noPrin&&!naAlt)return;
+      avisos.push("Todas as peças de "+(CATS[cat]||CAT_TODAS[cat]).toLowerCase()+" para esta ocasião estão em descanso; voltou a "+code+", parada há mais tempo"+(noPrin?".":" (está na alternativa)."))});
     if(!res.alternativa.pecas.length)avisos.push("O assessor não mandou alternativa desta vez. Toque em Montar outro para uma nova sugestão.");
     else if(!altOk)avisos.push("A alternativa veio incompleta ou igual ao principal. Se quiser outra, toque em Montar outro.");
     if(!blzOk)avisos.push("Um dos looks veio sem blazer. Toque em Montar outro ou peça o blazer no ajuste.");
