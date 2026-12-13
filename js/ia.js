@@ -187,7 +187,9 @@ const IA=(()=>{
       parts.push({inline_data:{mime_type:tipo,data:await blobBase64(img)}})}
     parts.push({text:String(prompt)});
     const corpo={contents:[{role:"user",parts}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:16000}};
-    if(opts.modelTier==="quick"||opts.pensar==="low")corpo.generationConfig.thinkingConfig={thinkingLevel:"low"};
+    /* Raciocínio: baixo nos pedidos simples e no cadastro; médio nos demais (sem ajuste, o modelo pensa no máximo e demora bem mais).
+       Modelo que não aceitar o ajuste: gerarGemini tira e refaz */
+    corpo.generationConfig.thinkingConfig={thinkingLevel:opts.modelTier==="quick"||opts.pensar==="low"?"low":"medium"};
     const {j,modelo}=await gerarGemini(chave,corpo,opts);
     if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:MSG.recusa};
     const c=j&&Array.isArray(j.candidates)&&j.candidates[0];
