@@ -131,6 +131,8 @@ const IA=(()=>{
   function erroGemini(st,corpo){
     const e=corpo&&corpo.error||{},m=String(e.message||""),stt=String(e.status||"");
     const razao=JSON.stringify(e.details||[]);const detalhe=semChave(`Gemini ${st}${stt?" "+stt:""}${m?": "+m.slice(0,180):""}`);
+    if(/FREE_TIER_VERIFICATION_REQUIRED/i.test(m+stt+razao))
+      return {code:"not_granted",detalhe,msg:"O Google pede a verificação do projeto antes de liberar a faixa gratuita. No AI Studio, abra Projects e conclua a verificação do projeto da chave; depois, teste de novo."};
     if(st===401||st===403||/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(m+stt+razao))
       return {code:"not_granted",detalhe,msg:"A chave do Gemini foi recusada. Confira se copiou a chave inteira: no AI Studio, abra a chave e use “Copy key” (a lista mostra só um pedaço). Se continuar, crie uma chave nova."};
     if(st===429||stt==="RESOURCE_EXHAUSTED")return {code:"rate_limited",detalhe,msg:"Limite gratuito do Gemini atingido. Espere um minuto (ou, se for o limite do dia, até amanhã)."};
@@ -144,31 +146,38 @@ const IA=(()=>{
     if(opts.signal){if(opts.signal.aborted)ctl.abort();else opts.signal.addEventListener("abort",()=>ctl.abort(),{once:true})}
     return {signal:ctl.signal,fim:()=>clearTimeout(t),erro:e=>estourou?{code:"timeout",msg:MSG.timeout}:(e&&e.name==="AbortError"?{code:"cancelled"}:null)}}
   /* Modelos gratuitos, em ordem de preferência: se o Google recusar um (fora da conta ou fora da faixa gratuita), tenta o seguinte
-     e lembra o que funcionou neste aparelho */
-  const GEM_RESERVA=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3-flash"];
+     e lembra o que funcionou neste aparelho. Cada modelo tem o seu limite gratuito (o 3.8 Flash, por exemplo, só 20 consultas
+     por dia; os Flash-Lite, 500): no limite de um, a consulta vai para o seguinte, sem trocar o preferido */
+  const GEM_RESERVA=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3-flash-preview"];
   let gemModelo="";
   async function modelosGemini(){if(!gemModelo){try{const m=await Dados.config.get("gemini_modelo");if(typeof m==="string"&&/^gemini-[\w.\-]+$/.test(m))gemModelo=m}catch{}}
     return [...new Set([gemModelo,GEMINI.modelo,...GEM_RESERVA].filter(Boolean))]}
   const modeloRecusado=(st,j)=>{const m=String(j&&j.error&&j.error.message||"");return st===404||(st===400&&/model/i.test(m)&&/not found|not supported|is not available|no longer available|unsupported|does not exist/i.test(m))};
   const pensamentoRecusado=(st,j)=>st===400&&/thinking/i.test(String(j&&j.error&&j.error.message||""));
-  /* Uma chamada generateContent com troca de modelo, ajuste do raciocínio e espera no limite por minuto */
+  /* Uma chamada generateContent com troca de modelo, ajuste do raciocínio e troca de modelo no limite gratuito
+     (se todos estiverem no limite por minuto, espera uma vez, até 40 s) */
   async function gerarGemini(k,corpo,opts={}){
-    const fila=await modelosGemini();let i=0,esperou=false,ultimo=null;
-    for(let volta=0;volta<8&&i<fila.length;volta++){
+    const fila=await modelosGemini();let i=0,esperou=false,ultimo=null,limite=null;
+    for(let volta=0;volta<14&&i<fila.length;volta++){
       const modelo=fila[i];const lim=comLimite(opts);let r,j=null;
       try{r=await fetch(GEMINI.url(modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":k},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
         try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
       catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:MSG.rede}}
       lim.fim();
-      if(r.ok){if(modelo!==gemModelo){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
+      if(r.ok){if(modelo!==gemModelo&&!limite){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
       ultimo=erroGemini(r.status,j);
       if(modeloRecusado(r.status,j)){i++;continue}
       if(pensamentoRecusado(r.status,j)&&corpo.generationConfig&&corpo.generationConfig.thinkingConfig){delete corpo.generationConfig.thinkingConfig;continue}
-      const ri=(((j&&j.error&&j.error.details)||[]).find(d=>d&&typeof d.retryDelay==="string")||{}).retryDelay;const seg=ri?parseFloat(ri):NaN;
-      if(r.status===429&&!esperou&&seg>0&&seg<=40){esperou=true;await esperar(seg*1000+500);continue}
-      throw ultimo;
+      if(r.status===429){
+        const ri=(((j&&j.error&&j.error.details)||[]).find(d=>d&&typeof d.retryDelay==="string")||{}).retryDelay;const seg=ri?parseFloat(ri):NaN;
+        if(!limite)limite={erro:ultimo,seg};
+        if(i+1<fila.length){i++;continue}
+        if(!esperou&&limite.seg>0&&limite.seg<=40){esperou=true;await esperar(limite.seg*1000+500);i=0;continue}
+      }
+      /* Depois de um limite, o erro que importa é o do limite (o modelo seguinte pode falhar por outro motivo) */
+      throw limite?limite.erro:ultimo;
     }
-    throw ultimo||{code:"http_404",msg:"Nenhum modelo gratuito do Gemini respondeu."};
+    throw limite?limite.erro:ultimo||{code:"http_404",msg:"Nenhum modelo gratuito do Gemini respondeu."};
   }
   async function textoGemini(prompt,opts={}){
     if(opts.pesquisa)throw {code:"pesquisa_indisponivel",msg:"A faixa gratuita do Gemini não pesquisa na web."};
@@ -261,7 +270,8 @@ const IA=(()=>{
   /* Teste: a lista de modelos (não custa nada) e uma resposta curtinha do modelo escolhido */
   async function testarOai(k,pedido){
     const P=OAI[prov];let r,j=null;
-    try{r=await fetch(P.base+"/models",{headers:{authorization:"Bearer "+k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:MSG.rede}}
+    const lim=comLimite({limiteMs:20000});
+    try{r=await fetch(P.base+"/models",{headers:{authorization:"Bearer "+k},signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"})}catch(e){throw lim.erro(e)||{code:"rede",msg:MSG.rede}}finally{lim.fim()}
     try{j=await r.json()}catch{}
     if(!r.ok)throw erroOai(r.status,j,"",k);
     const uteis=modelosUteis(Array.isArray(j&&j.data)?j.data:[]);
@@ -269,7 +279,7 @@ const IA=(()=>{
     if(!modeloOk(m))throw {code:"modelo",msg:"Não achei um modelo que leia fotos nesta conta do "+INFO[prov].nome+". Digite o nome do modelo no campo Modelo."};
     const corpo={model:m,messages:[{role:"user",content:'Responda só com o JSON {"ok":true}'}],response_format:{type:"json_object"}};
     corpo[P.tok]=300;if(P.esforco)corpo.reasoning_effort="low";
-    await chamarOai(k,corpo,{limiteMs:60000});
+    await chamarOai(k,corpo,{limiteMs:30000});
     return {modelo:m,modelos:uteis.map(x=>x.id).slice(0,100)};
   }
   /* JSON da resposta: aceita objeto ou array, com ou sem bloco de código; senão, erro invalid_json com o texto */
@@ -290,13 +300,13 @@ const IA=(()=>{
   async function testar(k,modeloPedido){
     k=String(k||chave||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
     if(OAI[prov])return testarOai(k,modeloPedido);
-    if(prov==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:MSG.rede}}
+    if(prov==="gemini"){let r;const lim=comLimite({limiteMs:20000});try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"})}catch(e){throw lim.erro(e)||{code:"rede",msg:MSG.rede}}finally{lim.fim()}
       if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}
       /* Teste completo: uma resposta curtinha do modelo (gratuito), para conferir a chave e o modelo de verdade */
-      const {j,modelo}=await gerarGemini(k,{contents:[{role:"user",parts:[{text:'Responda só com o JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:200,thinkingConfig:{thinkingLevel:"low"}}},{limiteMs:60000});
+      const {j,modelo}=await gerarGemini(k,{contents:[{role:"user",parts:[{text:'Responda só com o JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:200,thinkingConfig:{thinkingLevel:"low"}}},{limiteMs:30000});
       const c=j&&j.candidates&&j.candidates[0];if(!c)throw {code:"invalid_json",msg:"O Gemini respondeu vazio ao teste."};
       return {modelo}}
-    let r;try{r=await fetch(URL_MODELOS,{headers:cab(k),credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:MSG.rede}}
+    let r;const lim=comLimite({limiteMs:20000});try{r=await fetch(URL_MODELOS,{headers:cab(k),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"})}catch(e){throw lim.erro(e)||{code:"rede",msg:MSG.rede}}finally{lim.fim()}
     if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroHttp(r.status,j)}
     return true;
   }
