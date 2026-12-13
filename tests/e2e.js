@@ -578,6 +578,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     const eg=enviadosGem[enviadosGem.length-1];
     confere(eg.corpo.generationConfig.responseMimeType==="application/json"&&!/key=/.test(eg.url)&&/gemini-[\w.\-]+-flash:generateContent/.test(eg.url),"Gemini: pedido em JSON, chave só no cabeçalho");
     confere(/de uma mulher/.test(JSON.stringify(eg.corpo))&&!/AIza/.test(JSON.stringify(eg.corpo)),"Gemini: mesmo pedido no feminino, sem a chave no corpo");
+    confere(((eg.corpo.generationConfig||{}).thinkingConfig||{}).thinkingLevel==="medium","Gemini: look de trabalho com raciocínio médio (mais rápido que o máximo)");
     filaGem=[{status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"daily quota"}}}];
     r=await montar(p,{pedido:"passeio"});
     confere(/Limite gratuito do Gemini/.test(await p.textContent("#lookStatus"))&&await p.evaluate(()=>[...document.querySelectorAll("#lookStatus button")].some(b=>/regras/.test(b.textContent))),"Gemini: limite do dia avisa e oferece regras");
