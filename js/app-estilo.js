@@ -62,7 +62,7 @@ Responda só com JSON: {"tendencias":"...","datadas":"..."}`;
     /* 2) Revisão das peças pelas fotos (as sem foto vão só pela descrição) */
     const achadas=[];let falhas=0;
     for(let i=0;i<disp.length;i+=TEND_LOTE){
-      if(i&&IA.provedor()==="gemini")await new Promise(r=>setTimeout(r,GEMINI_PAUSA));
+      if(i&&IA.info().pausa)await new Promise(r=>setTimeout(r,GEMINI_PAUSA));
       const lote=disp.slice(i,i+TEND_LOTE);st.textContent=`Revendo as peças pelas fotos: ${i+1} a ${i+lote.length} de ${disp.length}…`;
       const imgs=[],rot=[];
       for(const p of lote){try{const bl=p.assetId?await Dados.fotos.blob(p.assetId):null;if(bl instanceof Blob){imgs.push(bl);rot.push(p.code)}}catch{}}
@@ -90,7 +90,7 @@ Responda só com JSON: {"pecas":[{"code":"C01","motivo":"..."}]}`;
     uniqP.forEach(x=>{const li=document.createElement("li");li.textContent=x.code+" — "+(byCode(x.code).nome||"")+": "+x.motivo;ul.append(li)});
     prev.append(h2,ul);
     const nota=t=>{const n=document.createElement("p");n.className="status";n.textContent=t;prev.append(n)};
-    if(semPesquisa)nota(IA.provedor()==="gemini"?"O Gemini gratuito não pesquisa na web: as referências vieram do conhecimento do modelo.":"A pesquisa na web não está disponível para esta chave (no Console da Anthropic, a pesquisa pode estar desligada): as referências vieram do conhecimento do modelo.");
+    if(semPesquisa)nota(IA.provedor()==="anthropic"?"A pesquisa na web não está disponível para esta chave (no Console da Anthropic, a pesquisa pode estar desligada): as referências vieram do conhecimento do modelo.":(IA.info().semPesquisa||"O "+IA.info().nome+" não pesquisa na web pelo app")+": as referências vieram do conhecimento do modelo.");
     if(fontes.length)nota("Fontes consultadas: "+fontes.map(f=>(f.titulo||"")+" ("+(()=>{try{return new URL(f.url).hostname}catch{return ""}})()+")").join("; ")+".");
     if(falhas)nota(falhas+" lote(s) de peças não puderam ser revistos; toque de novo mais tarde para completar.");
     if(dispensadas.size)nota("Peças em que você tocou em Discordo não foram marcadas: "+[...dispensadas].join(", ")+".");
@@ -137,10 +137,10 @@ $("#pf-corpo-btn").onclick=()=>{
   const st=$("#pf-corpo-st");
   if(!IA.ativa()){st.classList.remove("hidden");st.textContent="Precisa da chave da IA, em Configurações.";return}
   corpoLimpar();
-  const g=IA.provedor()==="gemini",av=$("#corpo-aviso");av.textContent="";
-  const t1=document.createElement("span");t1.textContent="As fotos são reduzidas, perdem os dados de localização e vão uma única vez, direto deste aparelho para "+(g?"o Google (Gemini)":"a Anthropic (Claude)")+". Não ficam guardadas no app nem no backup: fica só o texto do resultado, que você confere antes de salvar.";
+  const inf=IA.info(),av=$("#corpo-aviso");av.textContent="";
+  const t1=document.createElement("span");t1.textContent="As fotos são reduzidas, perdem os dados de localização e vão uma única vez, direto deste aparelho para "+inf.destino+". Não ficam guardadas no app nem no backup: fica só o texto do resultado, que você confere antes de salvar.";
   av.append(t1);
-  if(g){const t2=document.createElement("strong");t2.textContent=" Na faixa gratuita do Gemini, o Google pode usar as fotos para melhorar os produtos dele, e pessoas podem revisá-las. Se preferir, preencha os campos à mão.";av.append(t2)}
+  if(inf.avisoFotos){const t2=document.createElement("strong");t2.textContent=" "+inf.avisoFotos;av.append(t2)}
   $("#corpoDlg").showModal();
 };
 $("#corpo-analisar").onclick=async()=>{

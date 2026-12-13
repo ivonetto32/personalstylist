@@ -1,5 +1,5 @@
-/* IA opcional: chamada direta do navegador à API da Anthropic (Claude, pago por uso) ou do Google (Gemini, faixa gratuita),
-   com a chave do próprio usuário, guardada só neste aparelho. Sem servidor intermediário. A resposta é tratada como dado:
+/* IA opcional: chamada direta do navegador à API da Anthropic (Claude, pago por uso), do Google (Gemini, faixa gratuita)
+   ou de outra IA com a API no formato da OpenAI (ChatGPT, Grok, Mistral, Groq, OpenRouter), com a chave do próprio usuário, guardada só neste aparelho. Sem servidor intermediário. A resposta é tratada como dado:
    o app lê o JSON, confere e só grava com um toque do usuário. */
 "use strict";
 const IA=(()=>{
@@ -15,16 +15,61 @@ const IA=(()=>{
   const GEMINI={modelo:"gemini-3.8-flash",url:m=>"https://generativelanguage.googleapis.com/v1beta/models/"+m+":generateContent",modelos:"https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"};
   const PROVS={anthropic:{cfg:"anthropic_key",re:/^sk-ant-[A-Za-z0-9_\-]{20,300}$/},/* Gemini: chaves novas do AI Studio (desde maio de 2026) começam com "AQ." (cerca de 53 caracteres); as antigas, com "AIza" */
     gemini:{cfg:"gemini_key",re:/^(AIza[0-9A-Za-z_\-]{30,45}|AQ\.[0-9A-Za-z_\-.]{30,120})$/}};
-  let prov="anthropic",chave="";
+  /* Outras IAs com a API no formato da OpenAI (chat/completions com fotos): muda só o endereço, a chave e o modelo.
+     Os nomes dos modelos mudam com frequência: no teste da chave, o app pede a lista ao serviço e escolhe pela ordem de "pref"
+     (o mais novo de cada padrão), e a pessoa pode trocar em Configurações. tok: nome do limite de tamanho da resposta. */
+  const OAI={
+    openai:{base:"https://api.openai.com/v1",re:/^sk-(?!ant-|or-)[A-Za-z0-9_\-]{20,300}$/,tok:"max_completion_tokens",esforco:true,
+      pref:[/^gpt-[\d.]+-terra$/,/^gpt-[\d.]+-mini$/,/^gpt-[\d.]+-sol$/,/^gpt-[\d.]+$/]},
+    xai:{base:"https://api.x.ai/v1",re:/^xai-[A-Za-z0-9_\-]{20,200}$/,tok:"max_completion_tokens",pref:[/^grok-[\d.\-]+fast/,/^grok-[\d.]+$/,/^grok-/]},
+    mistral:{base:"https://api.mistral.ai/v1",re:/^[A-Za-z0-9]{24,64}$/,tok:"max_tokens",pref:[/^mistral-medium-latest$/,/^mistral-small-latest$/,/^mistral-large-latest$/,/^pixtral-large-latest$/]},
+    groq:{base:"https://api.groq.com/openai/v1",re:/^gsk_[A-Za-z0-9]{20,200}$/,tok:"max_completion_tokens",pref:[/llama-4-maverick/,/llama-4-scout/,/(vision|-vl\b)/i],fotos:3},
+    openrouter:{base:"https://openrouter.ai/api/v1",re:/^sk-or-[A-Za-z0-9_\-]{20,200}$/,tok:"max_tokens",pref:[/^openrouter\/auto$/],padrao:"openrouter/auto"}};
+  Object.keys(OAI).forEach(p=>{PROVS[p]={cfg:p+"_key",re:OAI[p].re}});
+  /* Textos de cada IA para Configurações, Ajuda e avisos (só texto, exibido com textContent) */
+  const INFO={
+    anthropic:{nome:"Claude",destino:"a Anthropic (Claude)",ph:"sk-ant-…",rotulo:"Chave da API do Claude (Claude Console)",
+      como:"Crie a chave em platform.claude.com (API Keys). É paga por uso; veja na Ajuda quanto custa e como outra pessoa pode pagar.",
+      formato:"A chave não parece uma chave da API da Anthropic (começa com sk-ant-)."},
+    gemini:{nome:"Gemini",destino:"o Google (Gemini)",ph:"AQ.… (ou AIza…)",rotulo:"Chave da API do Gemini (Google AI Studio)",pausa:true,
+      como:"Crie a chave grátis em aistudio.google.com (Get API key), com uma conta Google. A chave começa com AQ. e tem cerca de 53 caracteres: abra a chave e toque em “Copy key” para copiar inteira. Veja na Ajuda as ressalvas da faixa gratuita.",
+      formato:"A chave não parece uma chave do Gemini (começa com AQ. ou AIza).",semPesquisa:"O Gemini gratuito não pesquisa na web",
+      avisoFotos:"Na faixa gratuita do Gemini, o Google pode usar as fotos para melhorar os produtos dele, e pessoas podem revisá-las. Se preferir, preencha os campos à mão."},
+    openai:{nome:"ChatGPT",empresa:"OpenAI",destino:"a OpenAI (ChatGPT)",ph:"sk-…",rotulo:"Chave da API da OpenAI (platform.openai.com)",
+      como:"Crie a chave em platform.openai.com (API keys). É paga por uso, à parte da assinatura do ChatGPT, e começa com sk-.",
+      formato:"A chave não parece uma chave da API da OpenAI (começa com sk-).",dados:"A OpenAI informa que não usa os dados enviados pela API para treinar modelos."},
+    xai:{nome:"Grok",empresa:"xAI",destino:"a xAI (Grok)",ph:"xai-…",rotulo:"Chave da API do Grok (console.x.ai)",
+      como:"Crie a chave em console.x.ai (API Keys). É paga por uso e começa com xai-.",
+      formato:"A chave não parece uma chave da API da xAI (começa com xai-).",dados:"Confira na xAI como ela usa os dados enviados pela API."},
+    mistral:{nome:"Mistral",empresa:"Mistral AI",destino:"a Mistral AI",ph:"32 letras e números",rotulo:"Chave da API da Mistral (console.mistral.ai)",
+      como:"Crie a chave em console.mistral.ai (API Keys). Há o plano gratuito Experiment, com limites de uso; a chave tem 32 letras e números.",
+      formato:"A chave não parece uma chave da API da Mistral (32 letras e números).",dados:"No plano gratuito (Experiment), a Mistral pode usar os dados enviados para treinar modelos.",
+      avisoFotos:"No plano gratuito da Mistral, as fotos podem ser usadas para treinar modelos. Se preferir, preencha os campos à mão."},
+    groq:{nome:"Groq",empresa:"Groq",destino:"a Groq",ph:"gsk_…",rotulo:"Chave da API da Groq (console.groq.com)",pausa:true,
+      como:"Crie a chave em console.groq.com (API Keys). Há uma faixa gratuita, com limites por minuto e por dia; a chave começa com gsk_.",
+      formato:"A chave não parece uma chave da API da Groq (começa com gsk_).",dados:"Confira na Groq como ela usa os dados enviados pela API."},
+    openrouter:{nome:"OpenRouter",empresa:"OpenRouter",destino:"o OpenRouter e a empresa do modelo escolhido",ph:"sk-or-v1-…",rotulo:"Chave da API do OpenRouter (openrouter.ai)",
+      como:"Crie a chave em openrouter.ai (Keys). Uma chave só dá acesso a modelos de várias empresas (DeepSeek, Qwen, Llama e outros), alguns gratuitos (nome terminado em :free); começa com sk-or-.",
+      formato:"A chave não parece uma chave do OpenRouter (começa com sk-or-).",dados:"O OpenRouter repassa os dados à empresa dona do modelo escolhido; nos modelos gratuitos (:free), essa empresa pode usar os dados para treinar modelos.",
+      avisoFotos:"Nos modelos gratuitos (:free) do OpenRouter, a empresa do modelo pode usar as fotos para treinar modelos. Se preferir, preencha os campos à mão."}};
+  let prov="anthropic",chave="",oaiModelo="";
+  const modeloOk=m=>typeof m==="string"&&/^[\w.\-\/:@]{1,120}$/.test(m);
   async function carregar(){
     try{const p=await Dados.config.get("ia_provedor");prov=PROVS[p]?p:"anthropic"}catch{prov="anthropic"}
+    oaiModelo="";if(OAI[prov]){try{const m=await Dados.config.get(prov+"_modelo");if(modeloOk(m))oaiModelo=m}catch{}}
     try{const k=await Dados.config.get(PROVS[prov].cfg);chave=typeof k==="string"?k:""}catch{chave=""}return !!chave}
   const ativa=()=>!!chave;
   const provedor=()=>prov;
+  const info=()=>INFO[prov];
+  /* Modelo das outras IAs (vazio no Claude e no Gemini, que escolhem sozinhos) */
+  const modelo=()=>OAI[prov]?oaiModelo||OAI[prov].padrao||"":"";
+  async function definirModelo(m){if(!OAI[prov])return;m=String(m||"").trim();
+    if(!m){oaiModelo="";await Dados.config.delete(prov+"_modelo");return}
+    if(!modeloOk(m))throw {code:"modelo",msg:"Nome de modelo inválido."};oaiModelo=m;await Dados.config.set(prov+"_modelo",m)}
   const formatoOk=k=>PROVS[prov].re.test(String(k||"").trim());
   /* Trocar de fornecedor: a chave de cada um fica guardada à parte */
   async function usar(p){if(!PROVS[p])return;prov=p;await Dados.config.set("ia_provedor",p);await carregar()}
-  async function salvar(k){k=String(k||"").trim();if(!formatoOk(k))throw {code:"formato"};await Dados.config.set(PROVS[prov].cfg,k);chave=k}
+  async function salvar(k,m){k=String(k||"").trim();if(!formatoOk(k))throw {code:"formato"};await Dados.config.set(PROVS[prov].cfg,k);chave=k;if(m!==undefined)await definirModelo(m)}
   async function apagar(){await Dados.config.delete(PROVS[prov].cfg);chave=""}
   const cab=k=>({"content-type":"application/json","x-api-key":k||chave,"anthropic-version":VERSAO_API,"anthropic-dangerous-direct-browser-access":"true"});
 
@@ -50,6 +95,7 @@ const IA=(()=>{
     if(!chave)throw {code:"sem_chave",msg:"Sem chave da API."};
     if(typeof navigator!=="undefined"&&navigator.onLine===false)throw {code:"offline",msg:"Sem conexão com a internet."};
     if(prov==="gemini")return textoGemini(prompt,opts);
+    if(OAI[prov])return textoOai(prompt,opts);
     const tier=opts.modelTier==="quick"?"quick":"default";
     const conteudo=[];
     for(const img0 of (opts.images||[])){const img=await reduzir(img0);const tipo=/^image\/(jpeg|png|webp|gif)$/.test(img.type)?img.type:"image/jpeg";
@@ -81,7 +127,7 @@ const IA=(()=>{
   }
   /* Gemini (Google): mesma entrada e saída da função texto. A faixa gratuita não pesquisa na web. */
   /* Erro do Gemini com o detalhe que o Google devolveu (sem a chave), para a pessoa poder informar */
-  const semChave=t=>String(t||"").replace(/AQ\.[\w.\-]+|AIza[\w\-]+/g,"[chave]");
+  const semChave=(t,k)=>{t=String(t||"");if(k&&k.length>8)t=t.split(k).join("[chave]");return t.replace(/AQ\.[\w.\-]+|AIza[\w\-]+|\b(sk-|xai-|gsk_)[\w\-]{8,}/g,"[chave]")};
   function erroGemini(st,corpo){
     const e=corpo&&corpo.error||{},m=String(e.message||""),stt=String(e.status||"");
     const razao=JSON.stringify(e.details||[]);const detalhe=semChave(`Gemini ${st}${stt?" "+stt:""}${m?": "+m.slice(0,180):""}`);
@@ -141,6 +187,91 @@ const IA=(()=>{
     const t=((c.content&&c.content.parts)||[]).filter(p=>p&&typeof p.text==="string"&&!p.thought).map(p=>p.text).join("");
     return {texto:t,fontes:[],cortada:c.finishReason==="MAX_TOKENS",modelo,uso:j.usageMetadata||null};
   }
+  /* ===== Outras IAs (formato da OpenAI) ===== */
+  const msgOai=j=>{const e=j&&j.error;const m=e&&typeof e==="object"?e.message:e;return String(m||(j&&(j.message||(j.detail&&JSON.stringify(j.detail))))||"").slice(0,400)};
+  function erroOai(st,j,mod,k){
+    const P=INFO[prov],e=j&&j.error&&typeof j.error==="object"?j.error:{},m=msgOai(j),c=String(e.code||e.type||(j&&j.type)||"");
+    const detalhe=semChave(`${P.nome} ${st}${c&&!/^\d+$/.test(c)?" "+c:""}${m?": "+m.slice(0,180):""}`,k);
+    if(st===402||/insufficient_quota|billing|credit|balance/i.test(c+" "+m))return {code:"sem_credito",detalhe,msg:"A conta da chave do "+P.nome+" está sem crédito. Confira no site da "+P.empresa+"."};
+    if(st===401||st===403)return {code:"not_granted",detalhe,msg:"A chave do "+P.nome+" foi recusada. Confira se copiou a chave inteira, em Configurações."};
+    if(st===429)return {code:"rate_limited",detalhe,msg:"Muitas consultas seguidas. Espere um minuto e tente de novo."};
+    if(st===404||/model_not_found/i.test(c)||(/model/i.test(m)&&/not found|does not exist|not exist|invalid model|unknown model|no endpoints|not available|decommissioned/i.test(m)))
+      return {code:"modelo",detalhe,msg:"O modelo "+(mod||"escolhido")+" não está disponível nesta conta do "+P.nome+". Em Configurações, toque em Testar para escolher outro."};
+    if((st===400||st===422)&&/image|vision|multimodal/i.test(m))return {code:"sem_visao",detalhe,msg:"O modelo "+(mod||"escolhido")+" não lê fotos. Em Configurações, escolha um modelo que leia imagens."};
+    if(st>=500)return {code:"overloaded",detalhe,msg:MSG.sobrecarga};
+    return {code:"http_"+st,detalhe,msg:"O "+P.nome+" respondeu com erro ("+detalhe+")."};
+  }
+  /* Ajustes que alguns modelos recusam: sai o ajuste citado no erro e a chamada é refeita (no máximo uma vez cada) */
+  const AJUSTES=["reasoning_effort","response_format","max_completion_tokens","max_tokens","temperature"];
+  async function chamarOai(k,corpo,opts={}){
+    const P=OAI[prov];let esperou=false,ultimo=null;
+    for(let volta=0;volta<7;volta++){
+      const lim=comLimite(opts);let r,j=null;
+      try{r=await fetch(P.base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+k},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+        try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
+      catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:MSG.rede}}
+      lim.fim();
+      if(r.ok)return j;
+      ultimo=erroOai(r.status,j,corpo.model,k);
+      if(r.status===400||r.status===422){const m=msgOai(j);
+        let a=AJUSTES.find(x=>x in corpo&&m.includes(x));if(!a&&"response_format" in corpo&&/json/i.test(m)&&!/image/i.test(m))a="response_format";
+        if(a){if(a==="max_completion_tokens"&&/unsupported|not supported|unrecognized|unknown|extra/i.test(m)&&!("max_tokens" in corpo))corpo.max_tokens=corpo.max_completion_tokens;delete corpo[a];continue}}
+      const ra=parseFloat(r.headers&&r.headers.get("retry-after"));
+      if(r.status===429&&ultimo.code==="rate_limited"&&!esperou&&ra>0&&ra<=40){esperou=true;await esperar(ra*1000+500);continue}
+      throw ultimo;
+    }
+    throw ultimo||{code:"rede",msg:MSG.rede};
+  }
+  const SIS_JSON="Responda sempre só com JSON válido (o objeto ou o array pedido), sem texto fora dele.";
+  /* O modo JSON desses serviços só devolve objeto: nos pedidos de array (cadastro pelas fotos), ele fica desligado */
+  const pedeArray=t=>/\barray JSON\b/.test(String(t));
+  async function textoOai(prompt,opts={}){
+    if(opts.pesquisa)throw {code:"pesquisa_indisponivel",msg:INFO[prov].nome+" não pesquisa na web pelo app."};
+    const P=OAI[prov],mod=modelo();
+    if(!mod)throw {code:"modelo",msg:"Escolha o modelo do "+INFO[prov].nome+" em Configurações (toque em Testar para ver a lista)."};
+    const conteudo=[];
+    for(let i=0;i<(opts.images||[]).length;i++){const img=await reduzir(opts.images[i]);const tipo=/^image\/(jpeg|png|webp|gif)$/.test(img.type)?img.type:"image/jpeg";
+      if(opts.rotulos&&opts.rotulos[i]!=null)conteudo.push({type:"text",text:"Foto da peça "+opts.rotulos[i]+":"});
+      conteudo.push({type:"image_url",image_url:{url:"data:"+tipo+";base64,"+await blobBase64(img)}})}
+    conteudo.push({type:"text",text:String(prompt)});
+    const corpo={model:mod,messages:[{role:"system",content:SIS_JSON},{role:"user",content:conteudo}]};
+    if(!pedeArray(prompt))corpo.response_format={type:"json_object"};
+    corpo[P.tok]=16000;
+    if(P.esforco&&(opts.modelTier==="quick"||opts.pensar==="low"))corpo.reasoning_effort="low";
+    const j=await chamarOai(chave,corpo,{...opts,limiteMs:opts.limiteMs||180000});
+    const c=j&&Array.isArray(j.choices)&&j.choices[0];
+    if(!c||!c.message)throw {code:"invalid_json",text:"",message:"resposta vazia"};
+    if(c.message.refusal||c.finish_reason==="content_filter")throw {code:"refusal",msg:MSG.recusa};
+    const ct=c.message.content;
+    const t=typeof ct==="string"?ct:Array.isArray(ct)?ct.filter(x=>x&&typeof x.text==="string").map(x=>x.text).join(""):"";
+    return {texto:t,fontes:[],cortada:c.finish_reason==="length",modelo:String(j.model||mod).slice(0,120),uso:j.usage||null};
+  }
+  /* Modelos da lista do serviço que servem para o app: sem os de áudio, imagem, busca, lote e os "pro" (caros);
+     quando o serviço informa, só os que leem fotos (Mistral: capabilities.vision; OpenRouter: architecture.input_modalities) */
+  const FORA=/embed|whisper|tts|audio|realtime|transcri|moderation|image|imagine|dall-e|sora|video|search|batch|codex|guard|ocr|rerank|cyber|research|-pro\b/i;
+  function modelosUteis(lista){
+    return lista.filter(m=>m&&modeloOk(m.id)&&!FORA.test(m.id)&&!(m.capabilities&&m.capabilities.vision===false)
+      &&!(m.architecture&&Array.isArray(m.architecture.input_modalities)&&!m.architecture.input_modalities.includes("image")))
+      .sort((a,b)=>(+b.created||0)-(+a.created||0));
+  }
+  function escolherModelo(uteis){
+    for(const re of OAI[prov].pref){const m=uteis.find(x=>re.test(x.id));if(m)return m.id}
+    return OAI[prov].padrao||(uteis[0]&&uteis[0].id)||"";
+  }
+  /* Teste: a lista de modelos (não custa nada) e uma resposta curtinha do modelo escolhido */
+  async function testarOai(k,pedido){
+    const P=OAI[prov];let r,j=null;
+    try{r=await fetch(P.base+"/models",{headers:{authorization:"Bearer "+k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:MSG.rede}}
+    try{j=await r.json()}catch{}
+    if(!r.ok)throw erroOai(r.status,j,"",k);
+    const uteis=modelosUteis(Array.isArray(j&&j.data)?j.data:[]);
+    const m=String(pedido||"").trim()||(k===chave&&oaiModelo)||escolherModelo(uteis);
+    if(!modeloOk(m))throw {code:"modelo",msg:"Não achei um modelo que leia fotos nesta conta do "+INFO[prov].nome+". Digite o nome do modelo no campo Modelo."};
+    const corpo={model:m,messages:[{role:"user",content:'Responda só com o JSON {"ok":true}'}],response_format:{type:"json_object"}};
+    corpo[P.tok]=300;if(P.esforco)corpo.reasoning_effort="low";
+    await chamarOai(k,corpo,{limiteMs:60000});
+    return {modelo:m,modelos:uteis.map(x=>x.id).slice(0,100)};
+  }
   /* JSON da resposta: aceita objeto ou array, com ou sem bloco de código; senão, erro invalid_json com o texto */
   function lerJson(t){
     t=String(t||"").trim();const m=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(t);if(m)t=m[1].trim();
@@ -148,14 +279,17 @@ const IA=(()=>{
     return undefined;
   }
   async function json(prompt,opts){
-    const r=await texto(prompt,opts);const v=lerJson(r.texto);
+    const r=await texto(prompt,opts);let v=lerJson(r.texto);
+    /* Pedido de array respondido com um objeto que só embrulha o array ({"pecas":[...]}): usa o array */
+    if(v&&!Array.isArray(v)&&pedeArray(prompt)){const vs=Object.values(v);if(vs.length===1&&Array.isArray(vs[0]))v=vs[0]}
     if(v===undefined)throw {code:"invalid_json",text:r.texto,cortada:!!r.cortada,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
     if(opts&&opts.comFontes)return {valor:v,fontes:r.fontes};
     return v;
   }
   /* Testar: lista de modelos (não gera texto, não custa tokens) */
-  async function testar(k){
+  async function testar(k,modeloPedido){
     k=String(k||chave||"").trim();if(!k)throw {code:"sem_chave",msg:"Cole a chave antes de testar."};
+    if(OAI[prov])return testarOai(k,modeloPedido);
     if(prov==="gemini"){let r;try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},credentials:"omit",referrerPolicy:"no-referrer"})}catch{throw {code:"rede",msg:MSG.rede}}
       if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}
       /* Teste completo: uma resposta curtinha do modelo (gratuito), para conferir a chave e o modelo de verdade */
@@ -167,6 +301,8 @@ const IA=(()=>{
     return true;
   }
   /* Fotos por chamada: menos no Gemini gratuito, para responder rápido e caber no limite por minuto */
-  const fotosPorChamada=()=>prov==="gemini"?3:5;
-  return {carregar,ativa,provedor,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
+  const fotosPorChamada=()=>prov==="gemini"?3:OAI[prov]&&OAI[prov].fotos||5;
+  /* Lista das IAs, na ordem de Configurações */
+  const provedores=()=>Object.keys(PROVS);
+  return {carregar,ativa,provedor,info,provedores,modelo,definirModelo,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
 })();

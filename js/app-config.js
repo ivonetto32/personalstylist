@@ -3,25 +3,35 @@
 /* ===== Configurações: IA (chave do próprio usuário), usos, diagnóstico e dados deste aparelho ===== */
 /* Linha de estado da IA na aba Look e em Configurações */
 function renderIaInfo(){
-  const on=IA.ativa();
-  const nomeIA=IA.provedor()==="gemini"?"Gemini":"Claude";
+  const on=IA.ativa(),inf=IA.info(),prov=IA.provedor();
+  const nomeIA=inf.nome;
   const l=$("#iaModo");if(l){l.textContent=on?"Com IA ("+nomeIA+", chave configurada neste aparelho).":"Sem IA: os looks são montados por regras, no próprio aparelho. ";
     if(!on){const b=document.createElement("button");b.type="button";b.className="lnk";b.textContent="Configurar IA";b.onclick=abrirConfig;l.append(b)}}
   const s=$("#cfg-key-estado");if(s)s.textContent=on?"Chave do "+nomeIA+" salva neste aparelho. A IA está ligada.":"Nenhuma chave do "+nomeIA+" salva. A IA está desligada: o app funciona por regras.";
-  const g=IA.provedor()==="gemini";
-  document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>{r.checked=r.value===IA.provedor()});
-  const ag=$("#cfg-aviso-gemini"),aa=$("#cfg-aviso-anthropic");if(ag&&aa){ag.classList.toggle("hidden",!g);aa.classList.toggle("hidden",g)}
-  const ki=$("#cfg-key");if(ki)ki.placeholder=g?"AQ.… (ou AIza…)":"sk-ant-…";
-  const kl=$("#cfg-key-l");if(kl)kl.textContent=g?"Chave da API do Gemini (Google AI Studio)":"Chave da API do Claude (Claude Console)";
-  const kc=$("#cfg-key-como");if(kc)kc.textContent=g?"Crie a chave grátis em aistudio.google.com (Get API key), com uma conta Google. A chave começa com AQ. e tem cerca de 53 caracteres: abra a chave e toque em “Copy key” para copiar inteira. Veja na Ajuda as ressalvas da faixa gratuita.":"Crie a chave em platform.claude.com (API Keys). É paga por uso; veja na Ajuda quanto custa e como outra pessoa pode pagar.";
+  document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>{r.checked=r.value===prov});
+  /* Aviso do que sai do aparelho: Claude e Gemini têm o seu; as outras IAs, um texto montado com os dados de cada uma */
+  const outra=prov!=="anthropic"&&prov!=="gemini";
+  const ag=$("#cfg-aviso-gemini"),aa=$("#cfg-aviso-anthropic"),ao=$("#cfg-aviso-outra");
+  if(ag&&aa&&ao){ag.classList.toggle("hidden",prov!=="gemini");aa.classList.toggle("hidden",prov!=="anthropic");ao.classList.toggle("hidden",!outra);
+    if(outra){ao.textContent="";const b=document.createElement("strong");b.textContent=nomeIA+": ";
+      ao.append(b,"com a chave ativa, a lista de peças, o seu perfil de Meu estilo, o pedido e as fotos das peças (no cadastro e na revisão de tendências) e as suas fotos em Analisar por foto são enviados para "+inf.destino+". O custo, se houver, é de quem é dono da chave. "+inf.dados+" Não escreva dados pessoais nas observações nem em Meu estilo. Pelo app, essa IA não pesquisa tendências na web. A chave fica guardada só neste aparelho e não vai no backup.")}}
+  const mb=$("#cfg-modelo-box");if(mb){mb.classList.toggle("hidden",!outra);const mi=$("#cfg-modelo");if(mi&&document.activeElement!==mi)mi.value=IA.modelo()}
+  const ki=$("#cfg-key");if(ki)ki.placeholder=inf.ph;
+  const kl=$("#cfg-key-l");if(kl)kl.textContent=inf.rotulo;
+  const kc=$("#cfg-key-como");if(kc)kc.textContent=inf.como;
   const ap=$("#cfg-key-apagar");if(ap)ap.disabled=!on;
   const tb=$("#pf-tend-btn");if(tb){tb.disabled=!on;tb.title=on?"":"Precisa da chave da IA (Configurações)"}
   const cb=$("#pf-corpo-btn");if(cb){cb.disabled=!on;cb.title=on?"":"Precisa da chave da IA (Configurações)"}
   const tn=$("#pf-tend-nota");if(tn)tn.textContent=on?"Consulta a IA (sem pesquisa na web) e mostra uma prévia antes de gravar.":"Disponível só com a chave da IA, em Configurações.";
 }
+/* Modelos que o serviço listou no teste da chave, como sugestões do campo Modelo (só texto) */
+function cfgModelos(t){const dl=$("#cfg-modelo-lista");if(!dl||!t||!Array.isArray(t.modelos))return;dl.textContent="";
+  t.modelos.forEach(id=>{const o=document.createElement("option");o.value=id;dl.append(o)})}
+const cfgModeloCampo=()=>{const b=$("#cfg-modelo-box");return b&&!b.classList.contains("hidden")?$("#cfg-modelo").value.trim():undefined};
+const cfgTestado=t=>t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":"";
 function cfgMsg(t){const s=$("#cfg-key-status");s.textContent=t;s.classList.toggle("hidden",!t)}
 function abrirConfig(){
-  $("#cfg-key").value="";cfgMsg("");$("#cfg-usos").value=state.usosTxt||"";$("#cfg-usos-ok").classList.add("hidden");
+  $("#cfg-key").value="";cfgMsg("");$("#cfg-modelo-lista").textContent="";$("#cfg-usos").value=state.usosTxt||"";$("#cfg-usos-ok").classList.add("hidden");
   $("#cfg-diag").classList.add("hidden");renderIaInfo();
   const n=((state.diagnostico&&state.diagnostico.lista)||[]).length;$("#cfg-diag-n").textContent=n?n+" montagem(ns) registrada(s).":"Nenhuma montagem registrada.";
   $("#cfgDlg").showModal();
@@ -29,23 +39,30 @@ function abrirConfig(){
 $("#cfgBtn").onclick=abrirConfig;
 $("#cfgClose").onclick=()=>$("#cfgDlg").close();
 $("#cfg-key-salvar").onclick=async()=>{
-  const k=$("#cfg-key").value.trim();
-  if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza). Confira se copiou a chave inteira e cole de novo.":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-). Confira e cole de novo.");return}
+  const k=$("#cfg-key").value.trim(),mod=cfgModeloCampo();
+  /* Outras IAs: com a chave já salva e o campo da chave vazio, Salvar troca só o modelo (depois de testá-lo) */
+  if(!k&&mod!==undefined&&IA.ativa()){const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando o modelo…");
+    try{const t=await IA.testar("",mod);cfgModelos(t);await IA.definirModelo(t.modelo);cfgMsg("Modelo "+t.modelo+" salvo. Ele respondeu ao teste.")}
+    catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar o modelo.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
+    finally{b.disabled=false;renderIaInfo()}return}
+  if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza). Confira se copiou a chave inteira e cole de novo.":IA.info().formato+" Confira e cole de novo.");return}
   const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando a chave…");
-  try{const t=await IA.testar(k);await IA.salvar(k);$("#cfg-key").value="";cfgMsg("Chave válida e salva neste aparelho."+(t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":""))}
+  try{const t=await IA.testar(k,mod);cfgModelos(t);await IA.salvar(k,t&&t.modelo&&mod!==undefined?t.modelo:undefined);$("#cfg-key").value="";cfgMsg("Chave válida e salva neste aparelho."+cfgTestado(t))}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
   finally{b.disabled=false;renderIaInfo()}
 };
 $("#cfg-key-testar").onclick=async()=>{
   const k=$("#cfg-key").value.trim();if(!k&&!IA.ativa()){cfgMsg("Cole a chave antes de testar.");return}
-  if(k&&!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza).":"A chave não parece uma chave da API da Anthropic (começa com sk-ant-).");return}
+  if(k&&!IA.formatoOk(k)){cfgMsg(IA.info().formato);return}
   const b=$("#cfg-key-testar");b.disabled=true;cfgMsg("Testando…");
-  try{const t=await IA.testar(k);cfgMsg((k?"A chave funciona. Toque em Salvar chave para usá-la.":"A chave salva funciona.")+(t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":""))}
+  try{const t=await IA.testar(k,cfgModeloCampo());cfgModelos(t);
+    if(t&&t.modelo&&$("#cfg-modelo")&&cfgModeloCampo()==="")$("#cfg-modelo").value=t.modelo;
+    cfgMsg((k?"A chave funciona. Toque em Salvar chave para usá-la.":"A chave salva funciona.")+cfgTestado(t)+(t&&t.modelos&&t.modelos.length?" Toque no campo Modelo para ver os outros modelos da conta.":""))}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":""))}finally{b.disabled=false}
 };
 /* Troca de IA: cada uma guarda a sua chave; a escolhida passa a valer na hora */
 document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>r.onchange=async()=>{
-  if(!r.checked)return;await IA.usar(r.value);$("#cfg-key").value="";cfgMsg("");renderIaInfo()});
+  if(!r.checked)return;await IA.usar(r.value);$("#cfg-key").value="";$("#cfg-modelo").value="";$("#cfg-modelo-lista").textContent="";cfgMsg("");renderIaInfo()});
 $("#cfg-key-apagar").onclick=async()=>{
   try{await IA.apagar();cfgMsg("Chave apagada deste aparelho. Os looks voltam a ser montados por regras.")}
   catch{cfgMsg("Não foi possível apagar a chave. Tente de novo.")}renderIaInfo()};

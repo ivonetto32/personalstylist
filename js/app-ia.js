@@ -2,9 +2,9 @@
    (carregado antes das abas) */
 
 /* Erros da IA que valem para todos os lotes seguintes: param o trabalho em vez de tentar lote por lote */
-const PARA_LOTES=["not_granted","sem_credito","rate_limited","offline","rede","cancelled"];
+const PARA_LOTES=["not_granted","sem_credito","rate_limited","offline","rede","cancelled","modelo","sem_visao"];
 /* Motivo curto de uma falha da IA, com o detalhe do serviço (sem a chave) para a pessoa poder informar */
-function motivoIA(e){const c=e&&e.code;const base=c==="not_granted"?"a chave da API foi recusada":c==="rate_limited"?"o limite de uso da IA foi atingido":c==="timeout"?"a IA demorou demais":c==="offline"||c==="rede"?"sem conexão":c==="invalid_json"?"a resposta veio fora do formato":"a IA não respondeu";
+function motivoIA(e){const c=e&&e.code;const base=c==="not_granted"?"a chave da API foi recusada":c==="rate_limited"?"o limite de uso da IA foi atingido":c==="timeout"?"a IA demorou demais":c==="offline"||c==="rede"?"sem conexão":c==="invalid_json"?"a resposta veio fora do formato":c==="modelo"?"o modelo escolhido não está disponível":c==="sem_visao"?"o modelo escolhido não lê fotos":"a IA não respondeu";
   return base+(e&&e.detalhe?" — "+e.detalhe:"")}
 /* Mostra os segundos passando enquanto a IA trabalha (a tela nunca parece travada) */
 async function comRelogio(el,txt,fn){const t0=Date.now();const upd=()=>{const s=Math.round((Date.now()-t0)/1000);el.textContent=txt+"… "+(s<5?"":s+" s")};upd();const iv=setInterval(upd,1000);
@@ -22,7 +22,7 @@ function extrairJson(t,chave){
 }
 /* Mensagem de erro da IA: os erros comuns (chave, limite, rede, crédito, demora, recusa) trazem o texto de js/ia.js,
    o mesmo em todas as telas e em Configurações; os outros usam a mensagem da tela, com o detalhe técnico se houver */
-const COM_MSG_PROPRIA=["not_granted","rate_limited","overloaded","sem_credito","offline","rede","refusal","timeout"];
+const COM_MSG_PROPRIA=["not_granted","rate_limited","overloaded","sem_credito","offline","rede","refusal","timeout","modelo","sem_visao"];
 function msgErroIA(e,padrao){const c=e&&e.code;if(c==="cancelled")return "Parado.";
   if(COM_MSG_PROPRIA.includes(c)&&e.msg)return e.msg;
   return padrao+(e&&e.detalhe?" ("+e.detalhe+")":"")}
