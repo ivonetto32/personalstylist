@@ -76,6 +76,13 @@ $("#cfg-usos-padrao").onclick=()=>{$("#cfg-usos").value=USOS_PADRAO};
 /* Diagnóstico: fica só neste aparelho (fora do backup); sem pedidos nem respostas, só tempos, modo e correções */
 $("#cfg-diag-ver").onclick=()=>{const pre=$("#cfg-diag");const lista=((state.diagnostico&&state.diagnostico.lista)||[]).slice().reverse();
   pre.textContent=lista.length?lista.map(d=>JSON.stringify(d)).join("\n"):"Nada registrado.";pre.classList.toggle("hidden")};
+/* Copiar: o mesmo texto de Ver, a montagem mais recente primeiro; se o aparelho não deixar copiar, mostra o texto selecionado */
+$("#cfg-diag-copiar").onclick=async()=>{const lista=((state.diagnostico&&state.diagnostico.lista)||[]).slice().reverse();const n=$("#cfg-diag-n");
+  if(!lista.length){n.textContent="Nada registrado para copiar.";return}
+  const txt=lista.map(d=>JSON.stringify(d)).join("\n");
+  try{await navigator.clipboard.writeText(txt);n.textContent="Diagnóstico copiado ("+lista.length+" montagem(ns)). Cole na mensagem."}
+  catch{const pre=$("#cfg-diag");pre.textContent=txt;pre.classList.remove("hidden");const sel=getSelection(),rg=document.createRange();rg.selectNodeContents(pre);sel.removeAllRanges();sel.addRange(rg);
+    n.textContent="O aparelho não deixou copiar direto: o texto está selecionado abaixo; toque em Copiar no menu do aparelho."}};
 $("#cfg-diag-apagar").onclick=async()=>{try{await state.col.doc("diagnostico").delete();state.diagnostico=null;$("#cfg-diag-n").textContent="Diagnóstico apagado.";$("#cfg-diag").classList.add("hidden")}catch{$("#cfg-diag-n").textContent="Não foi possível apagar."}};
 botaoConfirma($("#cfg-apagar-tudo"),"Apagar todos os dados deste aparelho","Toque de novo: apaga peças, fotos, looks, estilo e a chave",async()=>{
   const b=$("#cfg-apagar-tudo");

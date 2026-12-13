@@ -52,7 +52,7 @@ const IA=(()=>{
       como:"Crie a chave em openrouter.ai (Keys). Uma chave só dá acesso a modelos de várias empresas (DeepSeek, Qwen, Llama e outros), alguns gratuitos (nome terminado em :free); começa com sk-or-.",
       formato:"A chave não parece uma chave do OpenRouter (começa com sk-or-).",dados:"O OpenRouter repassa os dados à empresa dona do modelo escolhido; nos modelos gratuitos (:free), essa empresa pode usar os dados para treinar modelos.",
       avisoFotos:"Nos modelos gratuitos (:free) do OpenRouter, a empresa do modelo pode usar as fotos para treinar modelos. Se preferir, preencha os campos à mão."}};
-  let prov="anthropic",chave="",oaiModelo="";
+  let prov="anthropic",chave="",oaiModelo="",modeloUsado="";
   const modeloOk=m=>typeof m==="string"&&/^[\w.\-\/:@]{1,120}$/.test(m);
   async function carregar(){
     try{const p=await Dados.config.get("ia_provedor");prov=PROVS[p]?p:"anthropic"}catch{prov="anthropic"}
@@ -291,7 +291,7 @@ const IA=(()=>{
     return undefined;
   }
   async function json(prompt,opts){
-    const r=await texto(prompt,opts);let v=lerJson(r.texto);
+    const r=await texto(prompt,opts);modeloUsado=String(r.modelo||"").slice(0,60);let v=lerJson(r.texto);
     /* Pedido de array respondido com um objeto que só embrulha o array ({"pecas":[...]}): usa o array */
     if(v&&!Array.isArray(v)&&pedeArray(prompt)){const vs=Object.values(v);if(vs.length===1&&Array.isArray(vs[0]))v=vs[0]}
     if(v===undefined)throw {code:"invalid_json",text:r.texto,cortada:!!r.cortada,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
@@ -316,5 +316,7 @@ const IA=(()=>{
   const fotosPorChamada=()=>prov==="gemini"?3:OAI[prov]&&OAI[prov].fotos||5;
   /* Lista das IAs, na ordem de Configurações */
   const provedores=()=>Object.keys(PROVS);
-  return {carregar,ativa,provedor,info,provedores,modelo,definirModelo,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
+  /* Modelo que respondeu à última consulta (para o diagnóstico) */
+  const ultimoModelo=()=>modeloUsado;
+  return {ultimoModelo,carregar,ativa,provedor,info,provedores,modelo,definirModelo,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
 })();

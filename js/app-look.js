@@ -424,7 +424,7 @@ Responda só com JSON neste formato:
     };
     for(let tent=0;tent<2;tent++){
       const tier=tent?"default":tier0,ti=Date.now();
-      try{r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{signal:ctl.signal,modelTier:tier},"principal"):porRegras(tent);diag.tentativas.push({modelo:usarIA?tier:"regras",ms:Date.now()-ti,ok:true})}
+      try{r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{signal:ctl.signal,modelTier:tier},"principal"):porRegras(tent);diag.tentativas.push({modelo:usarIA?tier:"regras",...(usarIA?{ia:IA.provedor()+" "+IA.ultimoModelo()}:{}),ms:Date.now()-ti,ok:true})}
       catch(e){diag.tentativas.push({modelo:tier,ms:Date.now()-ti,ok:false,erro:String((e&&e.code)||"erro").slice(0,30)});
         /* Resposta fora do formato na primeira vez: pede de novo uma vez, no modelo padrão */
         if(e&&e.code==="invalid_json"&&!tent){diag.motivos.push("formato");state.ultimaResposta="";
