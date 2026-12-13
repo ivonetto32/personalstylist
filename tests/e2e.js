@@ -30,6 +30,12 @@ const CHAVE_TESTE="sk-ant-api03-"+"x".repeat(40);
 let filaIA=[];const enviados=[];let pesquisaWeb=true;
 let gemRecusa=new Set(),gemSemPensar=false;
 const CHAVE_GEMINI="AQ.Ab8"+"Teste_x-9".repeat(5)+"Zk";/* formato novo do AI Studio (53 caracteres) */let filaGem=[];const enviadosGem=[];
+/* Outras IAs (formato da OpenAI) simuladas: lista de modelos por serviço, fila de respostas e o que foi enviado */
+const OAI_BASE={"api.openai.com":"/v1","api.x.ai":"/v1","api.mistral.ai":"/v1","api.groq.com":"/openai/v1","openrouter.ai":"/api/v1"};
+const CHAVES_OAI={"api.openai.com":"sk-proj-"+"Tt9_".repeat(12),"api.mistral.ai":"Mx7"+"k".repeat(29)};
+const modelosOai={"api.openai.com":[{id:"gpt-6.1-terra",created:1},{id:"whisper-1",created:9},{id:"gpt-6.2-astra-pro",created:8},{id:"gpt-6.2-terra",created:5},{id:"gpt-6.2-sol",created:5},{id:"gpt-6.2-image",created:7}],
+  "api.mistral.ai":[{id:"codestral-latest",created:9,capabilities:{vision:false}},{id:"mistral-small-latest",created:5,capabilities:{vision:true}},{id:"mistral-medium-latest",created:4,capabilities:{vision:true}}]};
+let filaOai=[],oaiRecusa=new Set(),oaiSemJson=false;const enviadosOai=[];
 async function prepararRotas(ctx,externos){
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,async rt=>{const u=new URL(rt.request().url());
     if(u.hostname==="geocoding-api.open-meteo.com")return rt.fulfill({json:{results:[{name:"Cidade Exemplo",latitude:-25.4,longitude:-49.2,admin1:"Estado Exemplo",country:"Brasil",country_code:"BR"}]}});
@@ -66,6 +72,18 @@ async function prepararRotas(ctx,externos){
       /* {cortada:"texto"}: resposta interrompida pelo limite de tamanho */
       if(typeof prox.cortada==="string")return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"max_tokens",content:[{type:"text",text:prox.cortada}],usage:{input_tokens:1,output_tokens:1}}});
       return rt.fulfill({json:{id:"msg_teste",type:"message",role:"assistant",model:corpo.model,stop_reason:"end_turn",content:[{type:"text",text:typeof prox==="string"?prox:JSON.stringify(prox)}],usage:{input_tokens:1,output_tokens:1}}})}
+    if(OAI_BASE[u.hostname]){const h=rt.request().headers(),base=OAI_BASE[u.hostname];
+      if(h.authorization!=="Bearer "+CHAVES_OAI[u.hostname])return rt.fulfill({status:401,json:{error:{message:"Incorrect API key provided: "+String(h.authorization||"").slice(7),type:"invalid_request_error",code:"invalid_api_key"}}});
+      if(u.pathname===base+"/models")return rt.fulfill({json:{object:"list",data:modelosOai[u.hostname]||[]}});
+      if(u.pathname!==base+"/chat/completions")return rt.fulfill({status:404,json:{error:{message:"rota"}}});
+      const corpo=JSON.parse(rt.request().postData()||"{}");
+      if(oaiRecusa.has(corpo.model))return rt.fulfill({status:404,json:{error:{message:`The model \`${corpo.model}\` does not exist or you do not have access to it.`,type:"invalid_request_error",code:"model_not_found"}}});
+      if(/\{\\?"ok\\?":true\}/.test(JSON.stringify(corpo.messages)))return rt.fulfill({json:{model:corpo.model,choices:[{index:0,message:{role:"assistant",content:'{"ok":true}'},finish_reason:"stop"}]}});
+      enviadosOai.push({host:u.hostname,corpo});
+      if(oaiSemJson&&corpo.response_format)return rt.fulfill({status:400,json:{error:{message:"Invalid parameter: 'response_format' of type 'json_object' is not supported with this model.",type:"invalid_request_error",param:"response_format"}}});
+      const prox=filaOai.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
+      if(prox.status)return rt.fulfill({status:prox.status,json:prox.json||{}});
+      return rt.fulfill({json:{id:"c1",object:"chat.completion",model:corpo.model,choices:[{index:0,message:{role:"assistant",content:typeof prox==="string"?prox:JSON.stringify(prox)},finish_reason:"stop"}],usage:{}}})}
     externos.push(u.href);return rt.abort()});
 }
 /* Espera o app abrir; na primeira abertura, escolhe o tipo de guarda-roupa */
@@ -556,7 +574,61 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     confere(/Gemini gratuito não pesquisa/.test(await p.textContent("#pf-tend-prev"))&&enviadosGem.length-g0===1+nLotes&&enviadosGem.slice(g0+1).every(x=>x.corpo.contents[0].parts.some(q=>q.inline_data)),"Gemini: tendências sem pesquisa, peças revistas pelas fotos");
-    await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="anthropic"]');await p.waitForTimeout(200);
+    /* Outras IAs no formato da OpenAI */
+    log.push("Outras IAs (ChatGPT, Mistral)");
+    const statusCfg=()=>p.textContent("#cfg-key-status");
+    const esperaCfg=re=>p.waitForFunction(r=>new RegExp(r).test(document.querySelector("#cfg-key-status").textContent),re.source,{timeout:15000});
+    await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="openai"]');await p.waitForTimeout(200);
+    confere(!(await p.evaluate(()=>IA.ativa()))&&!(await p.isHidden("#cfg-aviso-outra"))&&/OpenAI/.test(await p.textContent("#cfg-aviso-outra"))&&await p.isHidden("#cfg-aviso-gemini")&&!(await p.isHidden("#cfg-modelo-box")),"ChatGPT escolhido: sem chave, aviso do envio à OpenAI e campo Modelo");
+    await p.fill("#cfg-key","sk-ant-api03-"+"x".repeat(40));await p.click("#cfg-key-salvar");await p.waitForTimeout(100);
+    confere(/OpenAI \(começa com sk-\)/.test(await statusCfg()),"ChatGPT: chave da Anthropic é recusada antes do teste",await statusCfg());
+    await p.fill("#cfg-key","sk-proj-"+"Errada_x".repeat(5));await p.click("#cfg-key-salvar");await esperaCfg(/Nada foi salvo/);
+    confere(/chave do ChatGPT foi recusada/.test(await statusCfg())&&!/Errada_x/.test(await statusCfg())&&!(await p.evaluate(()=>IA.ativa())),"ChatGPT: chave recusada não é salva e a mensagem não mostra a chave",await statusCfg());
+    await p.fill("#cfg-key",CHAVES_OAI["api.openai.com"]);await p.click("#cfg-key-salvar");await esperaCfg(/salva neste aparelho/);
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="openai"&&IA.modelo()==="gpt-6.2-terra")&&/gpt-6\.2-terra respondeu/.test(await statusCfg()),"ChatGPT: chave salva e modelo escolhido pela lista da conta (o mais novo da linha intermediária)",await statusCfg());
+    const listaO=await p.evaluate(()=>[...document.querySelectorAll("#cfg-modelo-lista option")].map(o=>o.value));
+    confere(listaO.includes("gpt-6.2-sol")&&!listaO.some(x=>/whisper|image|-pro/.test(x)),"ChatGPT: sugestões do campo Modelo sem modelos de áudio, imagem ou pro",listaO.join());
+    await p.click("#cfgClose");await limparHistorico(p);
+    let o0=enviadosOai.length;filaOai=[lookF];r=await montar(p,{pedido:"trabalho"});
+    const eo=enviadosOai[o0]||{corpo:{}};
+    confere(cods(r.principal).slice().sort().join()==="A1,A3,L1,S2,V1","ChatGPT: look da resposta",cods(r.principal).join());
+    confere(eo.host==="api.openai.com"&&eo.corpo.model==="gpt-6.2-terra"&&eo.corpo.response_format&&eo.corpo.response_format.type==="json_object"&&eo.corpo.max_completion_tokens>0&&!JSON.stringify(eo.corpo).includes(CHAVES_OAI["api.openai.com"]),"ChatGPT: pedido em JSON, no modelo escolhido, sem a chave no corpo");
+    confere(/de uma mulher/.test(JSON.stringify(eo.corpo)),"ChatGPT: mesmo pedido no feminino");
+    /* Cadastro pelas fotos: fotos como data:image, pedido de array sem o modo JSON, e o array embrulhado num objeto é aceito */
+    oaiSemJson=true;filaOai=[{pecas:[{categoria:"L",nome:"Bolsa tiracolo",cor:"caramelo",tecido:"couro",estampa:"lisa",detalhe:"fivela dourada",formalidade:3,estacao:"todas",girar:0}]}];
+    await p.click('nav button[data-tab="pecas"]');let nO=await p.evaluate(()=>state.pieces.length);o0=enviadosOai.length;
+    await p.setInputFiles("#fileIn",[{name:"o1.png",mimeType:"image/png",buffer:png([200,120,40])}]);
+    await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nO,{timeout:15000});
+    await p.waitForFunction(()=>state.pieces.some(x=>x.nome==="Bolsa tiracolo"),null,{timeout:5000}).catch(()=>{});
+    const eo2=enviadosOai[o0]||{corpo:{messages:[]}};const partesO=(eo2.corpo.messages.find(m=>m.role==="user")||{content:[]}).content;
+    confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Bolsa tiracolo"&&x.cat==="L"))&&!eo2.corpo.response_format&&partesO.some(q=>q.type==="image_url"&&/^data:image\/(jpeg|png|webp);base64,/.test(q.image_url.url)),"ChatGPT: cadastro pelas fotos (foto como imagem, array aceito mesmo embrulhado)");
+    /* Modelo que recusa o modo JSON: o app tira o ajuste e refaz */
+    filaOai=[lookF];o0=enviadosOai.length;r=await montar(p,{pedido:"passeio"});
+    confere(enviadosOai.length-o0===2&&!enviadosOai[o0+1].corpo.response_format&&cods(r.principal).length>0,"ChatGPT: modelo sem modo JSON → refaz sem ele");
+    oaiSemJson=false;
+    /* Sem crédito e modelo fora da conta: mensagens próprias */
+    filaOai=[{status:429,json:{error:{message:"You exceeded your current quota, please check your plan and billing details.",type:"insufficient_quota",code:"insufficient_quota"}}}];
+    await montar(p,{pedido:"jantar"});
+    confere(/sem crédito/.test(await p.textContent("#lookStatus"))&&await p.evaluate(()=>[...document.querySelectorAll("#lookStatus button")].some(b=>/regras/.test(b.textContent))),"ChatGPT: sem crédito avisa e oferece regras",await p.textContent("#lookStatus"));
+    oaiRecusa=new Set(["gpt-6.2-terra"]);await montar(p,{pedido:"jantar"});
+    confere(/gpt-6\.2-terra não está disponível/.test(await p.textContent("#lookStatus")),"ChatGPT: modelo fora da conta explica como escolher outro",await p.textContent("#lookStatus"));
+    oaiRecusa=new Set();
+    /* Tendências: sem pesquisa na web, com aviso */
+    filaOai=[{tendencias:"Alfaiataria fluida.",datadas:"skinny"},...Array(nLotes).fill(0).map(()=>({pecas:[]}))];
+    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
+    confere(/ChatGPT não pesquisa na web/.test(await p.textContent("#pf-tend-prev")),"ChatGPT: tendências sem pesquisa, com aviso");
+    await p.click("#pf-tend-prev button.ghost");
+    /* Mistral: só modelos que leem fotos; trocar só o modelo, com a chave já salva */
+    await p.click("#cfgBtn");await p.check('input[name="cfg-prov"][value="mistral"]');await p.waitForTimeout(200);
+    await p.fill("#cfg-key",CHAVES_OAI["api.mistral.ai"]);await p.click("#cfg-key-salvar");await esperaCfg(/salva neste aparelho/);
+    confere(await p.evaluate(()=>IA.provedor()==="mistral"&&IA.modelo()==="mistral-medium-latest"),"Mistral: escolhe o modelo preferido entre os que leem fotos",await p.evaluate(()=>IA.modelo()));
+    confere(!(await p.evaluate(()=>[...document.querySelectorAll("#cfg-modelo-lista option")].some(o=>o.value==="codestral-latest"))),"Mistral: modelo sem visão fora das sugestões");
+    await p.fill("#cfg-modelo","mistral-small-latest");await p.click("#cfg-key-salvar");await esperaCfg(/Modelo mistral-small-latest salvo/);
+    confere(await p.evaluate(()=>IA.modelo()==="mistral-small-latest"),"Mistral: com a chave salva, Salvar troca só o modelo");
+    await p.check('input[name="cfg-prov"][value="openai"]');await p.waitForTimeout(200);
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="openai"&&IA.modelo()==="gpt-6.2-terra")&&await p.inputValue("#cfg-modelo")==="gpt-6.2-terra","voltar ao ChatGPT: chave e modelo de cada IA guardados à parte");
+    await p.check('input[name="cfg-prov"][value="anthropic"]');await p.waitForTimeout(200);
     confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="anthropic"),"voltar ao Claude: a chave do Claude continua guardada");
     await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
     confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini"),"e a do Gemini também");
