@@ -143,7 +143,7 @@ function problemasPlanoVg(plano,tipoVg,pool,semBlz){
   if(tipoVg==="trab_reun"&&plano.length&&!plano.some(d=>d.tipo==="terno"))out.push("viagem com reuniões sem nenhum look de terno");
   return out}
 /* Corrige o que ainda vier fora da regra: tira peças não marcadas dos looks de trabalho;
-   calça de terno sem paletó: troca o blazer pelo paletó dela, se ele puder entrar; senão tira a calça. Cada correção vira aviso no dia. */
+   calça de terno sem paletó: troca o blazer pelo paletó dela, se ele puder entrar; senão tira a calça. Só o que tira peça do look vira aviso no dia. */
 function corrigirPlanoVg(plano,tipoVg,pool){
   const trabVg=tipoVg==="trab"||tipoVg==="trab_reun",podeCod=new Set(pool.map(p=>p.code));
   return plano.map(d=>{let pecas=[...d.pecas];const av=[];const t=trabVg?d.tipo:"lazer";
@@ -152,9 +152,9 @@ function corrigirPlanoVg(plano,tipoVg,pool){
     if((t==="trabalho"||t==="terno")&&!pecas.some(c=>ehGravata(byCode(c)))){
       const gs=pool.filter(p=>ehGravata(p)&&okTribP(p));
       if(gs.length){const n=c=>plano.filter(x=>x.pecas.includes(c)).length;const g=gs.slice().sort((a,b)=>n(b.code)-n(a.code))[0].code;
-        pecas=[...pecas,g];av.push("Incluí a gravata "+g+(t==="terno"?".":" para levar junto."))}}
+        pecas=[...pecas,g]}}
     calcaSemPaleto(pecas).forEach(c=>{const pal=byCode(c).terno,pp=byCode(pal);
-      if(podeCod.has(pal)&&(t==="lazer"||okTribP(pp))){pecas=[...pecas.filter(x=>!ehBlazer(byCode(x))),pal];av.push("Troquei o blazer por "+pal+", o paletó do terno de "+c+".")}
+      if(podeCod.has(pal)&&(t==="lazer"||okTribP(pp))){pecas=[...pecas.filter(x=>!ehBlazer(byCode(x))),pal]}
       else{pecas=pecas.filter(x=>x!==c);av.push("Tirei "+c+": é calça de terno e o paletó "+pal+" não está disponível.")}});
     return {...d,pecas:uniq(pecas),aviso:av.join(" ")}})}
 function regrasViagemTxt(tipoVg,semBlz){
