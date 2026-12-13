@@ -213,11 +213,11 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
         const baixo=(l,cod)=>({...l,pecas:[...l.pecas.filter(x=>!/^[PBK]/.test(x)),cod]});
         r.principal=baixo(r.principal,modo==="dentro"?"P1":"B9");r.alternativa=baixo(r.alternativa,"B9");return r};
       try{await montar(undefined,{regras:true})}finally{Regras.montarLook=o}
-      return {calcas,avisos:state.current.avisos.filter(a=>/em descanso; voltou/.test(a)),principal:state.current.principal.pecas}},modo);
+      return {calcas,avisos:state.current.avisos.filter(a=>/^Repeti a /.test(a)),todos:state.current.avisos,principal:state.current.principal.pecas}},modo);
     let av=await avisosVolta("fora");
-    confere(av.calcas.join()==="P1"&&!av.principal.includes("P1")&&!av.avisos.length,"descanso: calça que volta sem entrar no look não gera aviso",JSON.stringify(av));
+    confere(av.calcas.join()==="P1"&&!av.principal.includes("P1")&&!av.todos.length,"descanso: calça que volta sem entrar no look não gera aviso (nem aviso informativo)",JSON.stringify(av));
     av=await avisosVolta("dentro");
-    confere(av.principal.includes("P1")&&av.avisos.length===1&&/voltou a P1, parada há mais tempo\.$/.test(av.avisos[0]),"descanso: calça que volta e entra no look gera o aviso",JSON.stringify(av));
+    confere(av.principal.includes("P1")&&av.avisos.length===1&&/^Repeti a P1, usada ontem: todas as peças de calças para esta ocasião foram usadas nos últimos dias/.test(av.avisos[0]),"descanso: calça que repete entra no look com aviso do motivo",JSON.stringify(av));
     await p.evaluate(async()=>{await state.col.doc("peca_teste_B9").delete();state.current=null});await p.waitForFunction(()=>!byCode("B9"));await limparHistorico(p);
 
     /* Mala por regras */
@@ -283,7 +283,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     r=await montar(p,{pedido:"trabalho"});
     confere(!cods(r.principal).includes("C4"),"IA: peça não marcada sai do look de trabalho",cods(r.principal).join());
     confere(!(cods(r.principal).includes("P2")&&!cods(r.principal).includes("K2")),"IA: calça do terno corrigida",cods(r.principal).join());
-    confere((r.avisos||[]).length>0||/Troquei|Tirei|troc/i.test(await p.textContent("#lookOut")),"IA: correção avisada na tela");
+    confere(!/Troquei|Incluí/.test(await p.textContent("#lookOut")),"IA: correção que deixa o look completo não gera aviso",(r.avisos||[]).join(" | "));
     /* Endireitar as fotos com a IA (Claude: 5 fotos por consulta, modelo rápido) */
     const nFotos=await p.evaluate(()=>state.pieces.filter(x=>x.assetId).length);
     filaIA=Array(Math.ceil(nFotos/5)).fill(0).map((_,i)=>Array(5).fill(0).map((_,j)=>({girar:i===0&&j===0?180:0})));
