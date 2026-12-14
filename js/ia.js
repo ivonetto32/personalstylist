@@ -308,8 +308,11 @@ const IA=(()=>{
     if(OAI[prov])return testarOai(k,modeloPedido);
     if(prov==="gemini"){let r;const lim=comLimite({limiteMs:20000});try{r=await fetch(GEMINI.modelos,{headers:{"x-goog-api-key":k},signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"})}catch(e){throw lim.erro(e)||{code:"rede",msg:MSG.rede}}finally{lim.fim()}
       if(!r.ok){let j=null;try{j=await r.json()}catch{}throw erroGemini(r.status,j)}
-      /* Teste completo: uma resposta curtinha do modelo (gratuito), para conferir a chave e o modelo de verdade */
-      const {j,modelo}=await gerarGemini(k,{contents:[{role:"user",parts:[{text:'Responda só com o JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:200,thinkingConfig:{thinkingLevel:"low"}}},{limiteMs:30000});
+      /* Teste completo: uma resposta curtinha, no Flash-Lite (rápido; o 3.8 Flash gratuito leva de 36 a 112 s e estourava o limite).
+         A chave já foi aceita pelo Google na lista de modelos: se só a resposta demorar, a chave vale e o aviso fala da lentidão */
+      let j,modelo;
+      try{({j,modelo}=await gerarGemini(k,{contents:[{role:"user",parts:[{text:'Responda só com o JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json",maxOutputTokens:200,thinkingConfig:{thinkingLevel:"low"}}},{limiteMs:30000,soTexto:true}))}
+      catch(e){if(e&&e.code==="timeout")return {modelo:"",lento:true};throw e}
       const c=j&&j.candidates&&j.candidates[0];if(!c)throw {code:"invalid_json",msg:"O Gemini respondeu vazio ao teste."};
       return {modelo}}
     let r;const lim=comLimite({limiteMs:20000});try{r=await fetch(URL_MODELOS,{headers:cab(k),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"})}catch(e){throw lim.erro(e)||{code:"rede",msg:MSG.rede}}finally{lim.fim()}

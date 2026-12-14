@@ -28,7 +28,7 @@ function renderIaInfo(){
 function cfgModelos(t){const dl=$("#cfg-modelo-lista");if(!dl||!t||!Array.isArray(t.modelos))return;dl.textContent="";
   t.modelos.forEach(id=>{const o=document.createElement("option");o.value=id;dl.append(o)})}
 const cfgModeloCampo=()=>{const b=$("#cfg-modelo-box");return b&&!b.classList.contains("hidden")?$("#cfg-modelo").value.trim():undefined};
-const cfgTestado=t=>t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":"";
+const cfgTestado=t=>t&&t.lento?" O Google aceitou a chave, mas o modelo demorou a responder ao teste: agora os pedidos podem levar mais tempo.":t&&t.modelo?" O modelo "+t.modelo+" respondeu ao teste.":"";
 /* O teste mostra os segundos passando (nunca parece travado); o limite de tempo de cada chamada fica em js/ia.js */
 function testeComRelogio(txt,fn){cfgMsg(txt+"…");return comRelogio($("#cfg-key-status"),txt,fn)}
 function cfgMsg(t){const s=$("#cfg-key-status");s.textContent=t;s.classList.toggle("hidden",!t)}

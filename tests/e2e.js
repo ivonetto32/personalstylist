@@ -30,7 +30,7 @@ const CHAVE_TESTE="sk-ant-api03-"+"x".repeat(40);
 let filaIA=[];const enviados=[];let pesquisaWeb=true;
 let gemRecusa=new Set(),gemSemPensar=false,gemLimite=new Set(),gemVerif=false;
 const GEM_TODOS=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3-flash-preview"];
-const CHAVE_GEMINI="AQ.Ab8"+"Teste_x-9".repeat(5)+"Zk";/* formato novo do AI Studio (53 caracteres) */let filaGem=[];const enviadosGem=[];
+const CHAVE_GEMINI="AQ.Ab8"+"Teste_x-9".repeat(5)+"Zk";/* formato novo do AI Studio (53 caracteres) */let filaGem=[];const enviadosGem=[];let gemTesteAtraso=0;const enviadosTesteGem=[];
 /* Outras IAs (formato da OpenAI) simuladas: lista de modelos por serviço, fila de respostas e o que foi enviado */
 const OAI_BASE={"api.openai.com":"/v1","api.x.ai":"/v1","api.mistral.ai":"/v1","api.groq.com":"/openai/v1","openrouter.ai":"/api/v1"};
 const CHAVES_OAI={"api.openai.com":"sk-proj-"+"Tt9_".repeat(12),"api.mistral.ai":"Mx7"+"k".repeat(29)};
@@ -52,6 +52,7 @@ async function prepararRotas(ctx,externos){
       if(gemVerif)return rt.fulfill({status:403,json:{error:{code:403,status:"PERMISSION_DENIED",message:"This project must be verified before using the free tier.",details:[{reason:"FREE_TIER_VERIFICATION_REQUIRED"}]}}});
       if(gemLimite.has(mod))return rt.fulfill({status:429,json:{error:{code:429,status:"RESOURCE_EXHAUSTED",message:"Quota exceeded for metric: generate_content_free_tier_requests, limit: 20",details:[{"@type":"type.googleapis.com/google.rpc.RetryInfo",retryDelay:"36000s"}]}}});
       if(gemSemPensar&&corpo.generationConfig&&corpo.generationConfig.thinkingConfig)return rt.fulfill({status:400,json:{error:{code:400,status:"INVALID_ARGUMENT",message:"Invalid value at 'generation_config.thinking_config.thinking_level'"}}});
+      if(/\{\\?"ok\\?":true\}/.test(JSON.stringify(corpo.contents))){enviadosTesteGem.push(mod);if(gemTesteAtraso){await new Promise(r=>setTimeout(r,gemTesteAtraso));try{await rt.fulfill({json:{}})}catch{}return}}
       if(/\{\\?"ok\\?":true\}/.test(JSON.stringify(corpo.contents)))return rt.fulfill({json:{candidates:[{content:{parts:[{text:'{"ok":true}'}]},finishReason:"STOP"}]}});
       enviadosGem.push({url:u.href,corpo,modelo:mod});
       const prox=filaGem.shift();if(!prox)return rt.fulfill({status:500,json:{error:{message:"fila vazia"}}});
@@ -524,11 +525,12 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(!(await p.evaluate(()=>IA.ativa())),"Gemini: chave recusada não é salva");
     await p.fill("#cfg-key",CHAVE_GEMINI);await p.click("#cfg-key-salvar");
     await p.waitForFunction(()=>/salva neste aparelho/.test(document.querySelector("#cfg-key-status").textContent));
-    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini")&&/gemini-3\.8-flash respondeu/.test(await p.textContent("#cfg-key-status")),"Gemini: chave válida salva depois de um teste real do modelo");
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini")&&/gemini-3\.5-flash-lite respondeu/.test(await p.textContent("#cfg-key-status")),"Gemini: chave válida salva depois de um teste real, no Flash-Lite (rápido)",await p.textContent("#cfg-key-status"));
+    confere(enviadosTesteGem[enviadosTesteGem.length-1]==="gemini-3.5-flash-lite"&&await p.evaluate(async()=>await Dados.config.get("gemini_modelo"))!=="gemini-3.5-flash-lite","Gemini: o teste da chave não troca o modelo das fotos");
     /* Limite do dia do modelo preferido: o teste não fica preso esperando, outro modelo gratuito responde e o preferido não muda */
-    gemLimite=new Set(["gemini-3.8-flash"]);const tL=Date.now();await p.click("#cfg-key-testar");
+    gemLimite=new Set(["gemini-3.5-flash-lite"]);const tL=Date.now();await p.click("#cfg-key-testar");
     await p.waitForFunction(()=>!document.querySelector("#cfg-key-testar").disabled,null,{timeout:15000});
-    confere(/gemini-3\.6-flash respondeu/.test(await p.textContent("#cfg-key-status"))&&Date.now()-tL<8000&&await p.evaluate(async()=>await Dados.config.get("gemini_modelo"))==="gemini-3.8-flash","Gemini: no limite do dia de um modelo, o teste usa o seguinte na hora, sem trocar o preferido",await p.textContent("#cfg-key-status"));
+    confere(/gemini-3\.8-flash respondeu/.test(await p.textContent("#cfg-key-status"))&&Date.now()-tL<8000&&await p.evaluate(async()=>await Dados.config.get("gemini_modelo"))!=="gemini-3.5-flash-lite","Gemini: no limite do dia do Flash-Lite, o teste usa o seguinte na hora, sem trocar o preferido",await p.textContent("#cfg-key-status"));
     gemLimite=new Set(GEM_TODOS);await p.click("#cfg-key-testar");
     await p.waitForFunction(()=>!document.querySelector("#cfg-key-testar").disabled,null,{timeout:15000});
     confere(/Limite gratuito do Gemini/.test(await p.textContent("#cfg-key-status")),"Gemini: todos no limite do dia → avisa do limite, sem travar",await p.textContent("#cfg-key-status"));
@@ -536,6 +538,13 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>!document.querySelector("#cfg-key-testar").disabled,null,{timeout:15000});
     confere(/verificação do projeto/.test(await p.textContent("#cfg-key-status")),"Gemini: projeto sem verificação explica o que fazer",await p.textContent("#cfg-key-status"));
     gemVerif=false;
+    /* Modelo lento no teste (passa do limite de 30 s): a chave já aceita pelo Google é salva, com aviso de lentidão */
+    log.push("Gemini lento no teste da chave (espera 31 s)");
+    await p.evaluate(async()=>{await IA.apagar()});
+    gemTesteAtraso=33000;await p.fill("#cfg-key",CHAVE_GEMINI);await p.click("#cfg-key-salvar");
+    await p.waitForFunction(()=>!document.querySelector("#cfg-key-salvar").disabled,null,{timeout:45000});
+    confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini")&&/salva neste aparelho/.test(await p.textContent("#cfg-key-status"))&&/demorou a responder ao teste/.test(await p.textContent("#cfg-key-status"))&&!/demorou demais|Nada foi salvo/.test(await p.textContent("#cfg-key-status")),"Gemini: modelo lento no teste → chave aceita pelo Google é salva, com aviso de lentidão",await p.textContent("#cfg-key-status"));
+    gemTesteAtraso=0;
     await p.click("#cfgClose");await limparHistorico(p);
     /* Modelo fora da conta e raciocínio recusado: o app troca de modelo, tira o ajuste e lembra o modelo que funcionou */
     gemRecusa=new Set(["gemini-3.8-flash"]);gemSemPensar=true;
