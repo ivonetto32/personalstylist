@@ -327,6 +327,26 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
       for(let i=0;i<20&&await Dados.fotos.blob(a);i++)await new Promise(r=>setTimeout(r,100));
       return x.assetId!==a&&b.width===64&&b.height===48&&!(await Dados.fotos.blob(a))},[codG,antesG]),"Girar na ficha: a foto fica deitada e a antiga é apagada");
     await p.click("#pd-close");
+    /* IA sobrecarregada (529): tenta de novo duas vezes; na terceira falha monta pelas regras e avisa; o registro guarda a IA */
+    await p.evaluate(()=>{ESPERA_SOBRECARGA.splice(0,2,50,80)});
+    const sob={status:529,json:{type:"error",error:{type:"overloaded_error",message:"Overloaded"}}};
+    filaIA=[sob,lookIA(["K1","C1","P1","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"])];let nSob=enviados.length;
+    r=await montar(p,{pedido:"trabalho"});
+    let dgS=await p.evaluate(()=>state.diagnostico.lista[state.diagnostico.lista.length-1]);
+    confere(enviados.length-nSob===2&&cods(r.principal).includes("C1")&&dgS.motivos.includes("sobrecarga")&&dgS.modo==="ia"&&!/sobrecarregada/.test((r.avisos||[]).join()),"IA sobrecarregada uma vez: tenta de novo e monta com a IA",JSON.stringify(dgS.tentativas));
+    filaIA=[sob,sob,sob];nSob=enviados.length;
+    r=await montar(p,{pedido:"trabalho"});
+    dgS=await p.evaluate(()=>state.diagnostico.lista[state.diagnostico.lista.length-1]);
+    confere(enviados.length-nSob===3&&r&&r.principal.pecas.length>0&&/sobrecarregada agora \(tentei 3 vezes\)/.test((r.avisos||[]).join())&&dgS.modo==="ia>regras"&&!dgS.erro,"IA sobrecarregada 3 vezes: monta pelas regras e avisa",JSON.stringify(dgS));
+    confere(dgS.tentativas.length===4&&dgS.tentativas.slice(0,3).every(t=>!t.ok&&t.erro==="overloaded"&&t.ia==="anthropic")&&dgS.tentativas[3].modelo==="regras"&&dgS.tentativas[3].ok,"registro: tentativas com a IA que falhou e a montagem por regras",JSON.stringify(dgS.tentativas));
+    /* Parar durante a espera: não tenta de novo */
+    await p.evaluate(()=>{ESPERA_SOBRECARGA.splice(0,2,3000,8000)});filaIA=[sob];nSob=enviados.length;
+    await p.click('nav button[data-tab="look"]');await p.evaluate(()=>{window.__fim=false;const e=document.querySelector("#askEdit");if(e&&!document.querySelector("#askRes").classList.contains("hidden"))e.click()});
+    await p.fill("#ocasiao","trabalho");await p.click("#montarBtn");
+    await p.waitForFunction(()=>/Tentando de novo em 3 s/.test(document.querySelector("#lookStatus").textContent),null,{timeout:10000});
+    await p.click("#pararBtn");await p.waitForFunction(()=>window.__fim===true,null,{timeout:10000});
+    confere(enviados.length-nSob===1&&/Parado/.test(await p.textContent("#lookStatus")),"IA sobrecarregada: Parar durante a espera cancela",await p.textContent("#lookStatus"));
+    await p.evaluate(()=>{ESPERA_SOBRECARGA.splice(0,2,50,80)});
     /* sem crédito → mensagem e regras */
     filaIA=[{status:400,json:{type:"error",error:{type:"invalid_request_error",message:"Your credit balance is too low"}}}];
     r=await montar(p,{pedido:"passeio"});

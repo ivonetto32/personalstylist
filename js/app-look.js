@@ -134,6 +134,13 @@ const RE_SIMPLES=/academia|treino|muscula|corrida|caminhada|mercado|(?<!-)\bfeir
 function salvarDiag(d){if(!d||!state.col)return;try{d.total_ms=Date.now()-new Date(d.em).getTime();
   const lista=[...((state.diagnostico&&Array.isArray(state.diagnostico.lista))?state.diagnostico.lista:[]),d].slice(-40);
   state.diagnostico={kind:"diagnostico",lista};state.col.doc("diagnostico").set({kind:"diagnostico",lista}).catch(()=>{})}catch{}}
+/* IA sobrecarregada (desde 14/12/2026): no Montar look, tenta de novo depois de 3 s e de 8 s; se ainda falhar,
+   monta pelas regras do app e avisa. Os testes podem encurtar as esperas */
+const ESPERA_SOBRECARGA=[3000,8000];
+function esperarOuParar(ms,signal){return new Promise((ok,nao)=>{if(signal&&signal.aborted)return nao({code:"cancelled"});
+  const t=setTimeout(ok,ms);if(signal)signal.addEventListener("abort",()=>{clearTimeout(t);nao({code:"cancelled"})},{once:true})})}
+/* IA e modelo para o registro, também nas falhas (o detalhe do erro já vem sem a chave) */
+const iaRotulo=()=>{try{return String(IA.provedor()+(IA.modelo()?" "+IA.modelo():"")).slice(0,60)}catch{return ""}};
 /* Montar look */
 let ctl=null;
 $("#pararBtn").onclick=()=>ctl?.abort();
@@ -422,10 +429,19 @@ Responda só com JSON neste formato:
         if(!cand.length)return;
         l.pecas.push(cand[0].code);diag.correcoes.push("troca "+c+">"+cand[0].code)});
     };
+    let sobrecargas=0,viaRegras=false;
     for(let tent=0;tent<2;tent++){
-      const tier=tent?"default":tier0,ti=Date.now();
-      try{r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{signal:ctl.signal,modelTier:tier},"principal"):porRegras(tent);diag.tentativas.push({modelo:usarIA?tier:"regras",...(usarIA?{ia:IA.provedor()+" "+IA.ultimoModelo()}:{}),ms:Date.now()-ti,ok:true})}
-      catch(e){diag.tentativas.push({modelo:tier,ms:Date.now()-ti,ok:false,erro:String((e&&e.code)||"erro").slice(0,30)});
+      const tier=tent?"default":tier0,ti=Date.now(),comIA=usarIA&&!viaRegras;
+      try{r=comIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{signal:ctl.signal,modelTier:tier},"principal"):porRegras(tent);diag.tentativas.push({modelo:comIA?tier:"regras",...(comIA?{ia:IA.provedor()+" "+IA.ultimoModelo()}:{}),ms:Date.now()-ti,ok:true})}
+      catch(e){diag.tentativas.push({modelo:comIA?tier:"regras",...(comIA?{ia:iaRotulo()}:{}),ms:Date.now()-ti,ok:false,erro:String((e&&e.code)||"erro").slice(0,30),...(e&&e.detalhe?{detalhe:String(e.detalhe).slice(0,120)}:{})});
+        /* IA sobrecarregada: espera e tenta de novo (3 s, depois 8 s); se continuar, monta pelas regras e avisa */
+        if(comIA&&e&&e.code==="overloaded"){
+          if(sobrecargas<ESPERA_SOBRECARGA.length){const ms=ESPERA_SOBRECARGA[sobrecargas++];diag.motivos.push("sobrecarga");
+            st.textContent="O serviço de IA está sobrecarregado. Tentando de novo em "+Math.max(1,Math.round(ms/1000))+" s…";
+            await esperarOuParar(ms,ctl.signal);st.textContent="Montando o look… tentando de novo.";tent--;continue}
+          viaRegras=true;diag.modo="ia>regras";diag.motivos.push("sobrecarga: regras");$("#pararBtn").classList.add("hidden");
+          avisos.push("A IA está sobrecarregada agora (tentei "+(sobrecargas+1)+" vezes): este look foi montado pelas regras do app. Para tentar de novo com a IA, toque em Outro daqui a pouco.");
+          st.textContent="Montando o look pelas regras do app…";tent--;continue}
         /* Resposta fora do formato na primeira vez: pede de novo uma vez, no modelo padrão */
         if(e&&e.code==="invalid_json"&&!tent){diag.motivos.push("formato");state.ultimaResposta="";
           extra="\n\nATENÇÃO: a resposta anterior não veio como um único objeto JSON válido. Responda só com o objeto JSON, no formato pedido, sem nenhum texto fora dele.";continue}
