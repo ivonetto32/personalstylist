@@ -436,11 +436,12 @@ Responda só com JSON neste formato:
       catch(e){diag.tentativas.push({modelo:comIA?tier:"regras",...(comIA?{ia:iaRotulo()}:{}),ms:Date.now()-ti,ok:false,erro:String((e&&e.code)||"erro").slice(0,30),...(e&&e.detalhe?{detalhe:String(e.detalhe).slice(0,120)}:{})});
         /* IA sobrecarregada: espera e tenta de novo (3 s, depois 8 s); se continuar, monta pelas regras e avisa */
         if(comIA&&e&&e.code==="overloaded"){
-          if(sobrecargas<ESPERA_SOBRECARGA.length){const ms=ESPERA_SOBRECARGA[sobrecargas++];diag.motivos.push("sobrecarga");
+          /* Se a IA reserva já foi tentada nesta volta, não repete: vai direto para as regras */
+          if(sobrecargas<ESPERA_SOBRECARGA.length&&!e.reservaTentada){const ms=ESPERA_SOBRECARGA[sobrecargas++];diag.motivos.push("sobrecarga");
             st.textContent="O serviço de IA está sobrecarregado. Tentando de novo em "+Math.max(1,Math.round(ms/1000))+" s…";
             await esperarOuParar(ms,ctl.signal);st.textContent="Montando o look… tentando de novo.";tent--;continue}
           viaRegras=true;diag.modo="ia>regras";diag.motivos.push("sobrecarga: regras");$("#pararBtn").classList.add("hidden");
-          avisos.push("A IA está sobrecarregada agora (tentei "+(sobrecargas+1)+" vezes): este look foi montado pelas regras do app. Para tentar de novo com a IA, toque em Outro daqui a pouco.");
+          avisos.push((e.reservaTentada?"A IA principal e a IA reserva não responderam agora":"A IA está sobrecarregada agora (tentei "+(sobrecargas+1)+" vezes)")+": este look foi montado pelas regras do app. Para tentar de novo com a IA, toque em Outro daqui a pouco.");
           st.textContent="Montando o look pelas regras do app…";tent--;continue}
         /* Resposta fora do formato na primeira vez: pede de novo uma vez, no modelo padrão */
         if(e&&e.code==="invalid_json"&&!tent){diag.motivos.push("formato");state.ultimaResposta="";

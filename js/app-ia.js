@@ -30,8 +30,13 @@ function botaoRegras(el,fn,mala){const b=document.createElement("button");b.type
   b.textContent=mala?"Montar a mala por regras, sem IA":"Montar por regras, sem IA";b.onclick=fn;el.append(b)}
 /* Pedido à IA em JSON. Se a resposta não vier em JSON puro, procura no texto um objeto com uma das chaves esperadas;
    se não achar, guarda o texto para "Ver o que o assessor respondeu" (o erro diz se a resposta foi cortada) */
+/* Aviso de que quem respondeu foi a IA reserva (some na próxima resposta da principal) */
+let avisoReserva="";
+function marcarReserva(){const r=IA.ultimaReserva(),n=$("#globalNotice");
+  if(r){avisoReserva="A IA principal ("+IA.info().nome+") estava sobrecarregada ou no limite: quem respondeu foi a IA reserva ("+r+").";notice(avisoReserva)}
+  else if(avisoReserva&&n&&n.textContent===avisoReserva){avisoReserva="";notice("")}}
 async function jsonDoAssessor(prompt,opts,chaves){
-  try{return await IA.json(genero(prompt),opts)}
+  try{const v=await IA.json(genero(prompt),opts);marcarReserva();return v}
   catch(e){if(e&&e.code==="invalid_json"){
     for(const c of [].concat(chaves)){const v=extrairJson(e.text,c);if(v)return opts&&opts.comFontes?{valor:v,fontes:e.fontes||[]}:v}
     state.ultimaResposta=String(e.text||"(resposta vazia)").slice(0,6000)}

@@ -23,7 +23,8 @@ const IA=(()=>{
       pref:[/^gpt-[\d.]+-terra$/,/^gpt-[\d.]+-mini$/,/^gpt-[\d.]+-sol$/,/^gpt-[\d.]+$/]},
     xai:{base:"https://api.x.ai/v1",re:/^xai-[A-Za-z0-9_\-]{20,200}$/,tok:"max_completion_tokens",pref:[/^grok-[\d.\-]+fast/,/^grok-[\d.]+$/,/^grok-/]},
     mistral:{base:"https://api.mistral.ai/v1",re:/^[A-Za-z0-9]{24,64}$/,tok:"max_tokens",pref:[/^mistral-medium-latest$/,/^mistral-small-latest$/,/^mistral-large-latest$/,/^pixtral-large-latest$/]},
-    groq:{base:"https://api.groq.com/openai/v1",re:/^gsk_[A-Za-z0-9]{20,200}$/,tok:"max_completion_tokens",pref:[/llama-4-maverick/,/llama-4-scout/,/(vision|-vl\b)/i],fotos:3},
+    /* Groq: o Qwen3.6-27B lê fotos (dez/2026); os Llama 4 ficam como alternativa se ainda estiverem na conta */
+    groq:{base:"https://api.groq.com/openai/v1",re:/^gsk_[A-Za-z0-9]{20,200}$/,tok:"max_completion_tokens",pref:[/^qwen\/qwen3\.\d+-\d+b$/i,/qwen.*(vl|vision|3\.6)/i,/llama-4-maverick/,/llama-4-scout/,/(vision|-vl\b)/i],fotos:3},
     openrouter:{base:"https://openrouter.ai/api/v1",re:/^sk-or-[A-Za-z0-9_\-]{20,200}$/,tok:"max_tokens",pref:[/^openrouter\/auto$/],padrao:"openrouter/auto"}};
   Object.keys(OAI).forEach(p=>{PROVS[p]={cfg:p+"_key",re:OAI[p].re}});
   /* Textos de cada IA para Configurações, Ajuda e avisos (só texto, exibido com textContent) */
@@ -47,20 +48,37 @@ const IA=(()=>{
       avisoFotos:"No plano gratuito da Mistral, as fotos podem ser usadas para treinar modelos. Se preferir, preencha os campos à mão."},
     groq:{nome:"Groq",empresa:"Groq",destino:"a Groq",ph:"gsk_…",rotulo:"Chave da API da Groq (console.groq.com)",pausa:true,
       como:"Crie a chave em console.groq.com (API Keys). Há uma faixa gratuita, com limites por minuto e por dia; a chave começa com gsk_.",
-      formato:"A chave não parece uma chave da API da Groq (começa com gsk_).",dados:"Confira na Groq como ela usa os dados enviados pela API."},
+      formato:"A chave não parece uma chave da API da Groq (começa com gsk_).",dados:"A Groq informa que não usa os dados enviados pela API para treinar modelos."},
     openrouter:{nome:"OpenRouter",empresa:"OpenRouter",destino:"o OpenRouter e a empresa do modelo escolhido",ph:"sk-or-v1-…",rotulo:"Chave da API do OpenRouter (openrouter.ai)",
       como:"Crie a chave em openrouter.ai (Keys). Uma chave só dá acesso a modelos de várias empresas (DeepSeek, Qwen, Llama e outros), alguns gratuitos (nome terminado em :free); começa com sk-or-.",
       formato:"A chave não parece uma chave do OpenRouter (começa com sk-or-).",dados:"O OpenRouter repassa os dados à empresa dona do modelo escolhido; nos modelos gratuitos (:free), essa empresa pode usar os dados para treinar modelos.",
       avisoFotos:"Nos modelos gratuitos (:free) do OpenRouter, a empresa do modelo pode usar as fotos para treinar modelos. Se preferir, preencha os campos à mão."}};
-  let prov="anthropic",chave="",oaiModelo="",modeloUsado="";
+  let prov="anthropic",chave="",oaiModelo="",modeloUsado="",reserva="",reservasProntas=[],usouReserva="";
   const modeloOk=m=>typeof m==="string"&&/^[\w.\-\/:@]{1,120}$/.test(m);
   async function carregar(){
     try{const p=await Dados.config.get("ia_provedor");prov=PROVS[p]?p:"anthropic"}catch{prov="anthropic"}
     oaiModelo="";if(OAI[prov]){try{const m=await Dados.config.get(prov+"_modelo");if(modeloOk(m))oaiModelo=m}catch{}}
-    try{const k=await Dados.config.get(PROVS[prov].cfg);chave=typeof k==="string"?k:""}catch{chave=""}return !!chave}
+    try{const k=await Dados.config.get(PROVS[prov].cfg);chave=typeof k==="string"?k:""}catch{chave=""}
+    try{const r=await Dados.config.get("ia_reserva");reserva=OAI[r]?r:""}catch{reserva=""}
+    await atualizarReservas();return !!chave}
+  /* ===== IA reserva: quando a principal está sobrecarregada ou no limite, o mesmo pedido vai uma vez para outra IA
+     (só as do formato da OpenAI, com chave e modelo já testados neste aparelho). Escolhida em Configurações. ===== */
+  async function ctxDe(p){
+    if(!OAI[p])return null;let k="",m="";
+    try{const x=await Dados.config.get(PROVS[p].cfg);k=typeof x==="string"&&PROVS[p].re.test(x)?x:""}catch{}
+    try{const x=await Dados.config.get(p+"_modelo");m=modeloOk(x)?x:""}catch{}
+    m=m||OAI[p].padrao||"";return k&&m?{p,k,m}:null}
+  async function atualizarReservas(){const l=[];for(const p of Object.keys(OAI))if(await ctxDe(p))l.push(p);reservasProntas=l}
+  /* IAs que podem ser reserva agora (com chave e modelo salvos, fora a principal) */
+  const reservasDisponiveis=()=>reservasProntas.filter(p=>p!==prov).map(p=>({id:p,nome:INFO[p].nome}));
+  const reservaAtual=()=>reserva&&reserva!==prov?reserva:"";
+  async function definirReserva(p){p=OAI[p]?p:"";reserva=p;if(p)await Dados.config.set("ia_reserva",p);else await Dados.config.delete("ia_reserva")}
+  /* Nome da IA reserva que respondeu à última consulta ("" se foi a principal) */
+  const ultimaReserva=()=>usouReserva;
   const ativa=()=>!!chave;
   const provedor=()=>prov;
   const info=()=>INFO[prov];
+  const infoDe=p=>INFO[p]||{};
   /* Modelo das outras IAs (vazio no Claude e no Gemini, que escolhem sozinhos) */
   const modelo=()=>OAI[prov]?oaiModelo||OAI[prov].padrao||"":"";
   async function definirModelo(m){if(!OAI[prov])return;m=String(m||"").trim();
@@ -69,8 +87,8 @@ const IA=(()=>{
   const formatoOk=k=>PROVS[prov].re.test(String(k||"").trim());
   /* Trocar de fornecedor: a chave de cada um fica guardada à parte */
   async function usar(p){if(!PROVS[p])return;prov=p;await Dados.config.set("ia_provedor",p);await carregar()}
-  async function salvar(k,m){k=String(k||"").trim();if(!formatoOk(k))throw {code:"formato"};await Dados.config.set(PROVS[prov].cfg,k);chave=k;if(m!==undefined)await definirModelo(m)}
-  async function apagar(){await Dados.config.delete(PROVS[prov].cfg);chave=""}
+  async function salvar(k,m){k=String(k||"").trim();if(!formatoOk(k))throw {code:"formato"};await Dados.config.set(PROVS[prov].cfg,k);chave=k;if(m!==undefined)await definirModelo(m);await atualizarReservas()}
+  async function apagar(){await Dados.config.delete(PROVS[prov].cfg);chave="";await atualizarReservas()}
   const cab=k=>({"content-type":"application/json","x-api-key":k||chave,"anthropic-version":VERSAO_API,"anthropic-dangerous-direct-browser-access":"true"});
 
   /* Erros com os mesmos códigos que o app já tratava (not_granted, rate_limited, invalid_json, cancelled) */
@@ -94,6 +112,21 @@ const IA=(()=>{
   async function texto(prompt,opts={}){
     if(!chave)throw {code:"sem_chave",msg:"Sem chave da API."};
     if(typeof navigator!=="undefined"&&navigator.onLine===false)throw {code:"offline",msg:"Sem conexão com a internet."};
+    usouReserva="";
+    try{return await textoPrincipal(prompt,opts)}
+    catch(e){
+      /* Só sobrecarga e limite passam para a reserva, uma vez; pesquisa na web e lotes com mais fotos do que a reserva aceita, não */
+      if(!e||(e.code!=="overloaded"&&e.code!=="rate_limited")||opts.pesquisa||(opts.signal&&opts.signal.aborted))throw e;
+      const rp=reservaAtual();const c=rp?await ctxDe(rp):null;
+      if(!c||(opts.images||[]).length>(OAI[c.p].fotos||5))throw e;
+      try{const r=await textoOai(prompt,opts,c);usouReserva=INFO[c.p].nome;return r}
+      catch(e2){if(e2&&e2.code==="cancelled")throw e2;
+        const d2=semChave(e2&&(e2.detalhe||e2.code)||"erro",c.k);
+        throw {...e,reservaTentada:true,detalhe:(e.detalhe?e.detalhe+"; ":"")+"reserva "+INFO[c.p].nome+": "+d2,
+          msg:String(e.msg||MSG.sobrecarga)+" A IA reserva ("+INFO[c.p].nome+") também não respondeu."}}
+    }
+  }
+  async function textoPrincipal(prompt,opts){
     if(prov==="gemini")return textoGemini(prompt,opts);
     if(OAI[prov])return textoOai(prompt,opts);
     const tier=opts.modelTier==="quick"?"quick":"default";
@@ -161,14 +194,14 @@ const IA=(()=>{
   /* Uma chamada generateContent com troca de modelo, ajuste do raciocínio e troca de modelo no limite gratuito
      (se todos estiverem no limite por minuto, espera uma vez, até 40 s) */
   async function gerarGemini(k,corpo,opts={}){
-    const fila=await modelosGemini(!!opts.soTexto);let i=0,esperou=false,ultimo=null,limite=null;
+    const fila=await modelosGemini(!!opts.soTexto);let i=0,esperou=false,ultimo=null,limite=null,trocouSobrecarga=false;
     for(let volta=0;volta<14&&i<fila.length;volta++){
       const modelo=fila[i];const lim=comLimite(opts);let r,j=null;
       try{r=await fetch(GEMINI.url(modelo),{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":k},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
         try{j=await r.json()}catch(e){const x=lim.erro(e);if(x)throw x;j=null}}
       catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:MSG.rede}}
       lim.fim();
-      if(r.ok){if(modelo!==gemModelo&&!limite&&!(opts.soTexto&&modelo===GEM_TEXTO)){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
+      if(r.ok){if(modelo!==gemModelo&&!limite&&!trocouSobrecarga&&!(opts.soTexto&&modelo===GEM_TEXTO)){gemModelo=modelo;try{await Dados.config.set("gemini_modelo",modelo)}catch{}}return {j,modelo}}
       ultimo=erroGemini(r.status,j);
       if(modeloRecusado(r.status,j)){i++;continue}
       if(pensamentoRecusado(r.status,j)&&corpo.generationConfig&&corpo.generationConfig.thinkingConfig){delete corpo.generationConfig.thinkingConfig;continue}
@@ -178,6 +211,11 @@ const IA=(()=>{
         if(i+1<fila.length){i++;continue}
         if(!esperou&&limite.seg>0&&limite.seg<=40){esperou=true;await esperar(limite.seg*1000+500);i=0;continue}
       }
+      /* Sobrecarga (5xx): uma única segunda tentativa, 2 s depois, num Flash-Lite (outra fila do Google); se falhar de novo,
+         o erro sobe (e vai para a IA reserva, se houver). Sem repetir: cada tentativa conta no limite gratuito */
+      if(r.status>=500&&!trocouSobrecarga&&!limite){trocouSobrecarga=true;
+        const j2=fila.findIndex((m,x)=>x!==i&&/flash-lite/.test(m));if(j2<0&&i+1>=fila.length)throw ultimo;
+        await esperar(2000);if(opts.signal&&opts.signal.aborted)throw {code:"cancelled"};i=j2>=0?j2:i+1;continue}
       /* Depois de um limite, o erro que importa é o do limite (o modelo seguinte pode falhar por outro motivo) */
       throw limite?limite.erro:ultimo;
     }
@@ -204,8 +242,8 @@ const IA=(()=>{
   }
   /* ===== Outras IAs (formato da OpenAI) ===== */
   const msgOai=j=>{const e=j&&j.error;const m=e&&typeof e==="object"?e.message:e;return String(m||(j&&(j.message||(j.detail&&JSON.stringify(j.detail))))||"").slice(0,400)};
-  function erroOai(st,j,mod,k){
-    const P=INFO[prov],e=j&&j.error&&typeof j.error==="object"?j.error:{},m=msgOai(j),c=String(e.code||e.type||(j&&j.type)||"");
+  function erroOai(st,j,mod,k,pv=prov){
+    const P=INFO[pv],e=j&&j.error&&typeof j.error==="object"?j.error:{},m=msgOai(j),c=String(e.code||e.type||(j&&j.type)||"");
     const detalhe=semChave(`${P.nome} ${st}${c&&!/^\d+$/.test(c)?" "+c:""}${m?": "+m.slice(0,180):""}`,k);
     if(st===402||/insufficient_quota|billing|credit|balance/i.test(c+" "+m))return {code:"sem_credito",detalhe,msg:"A conta da chave do "+P.nome+" está sem crédito. Confira no site da "+P.empresa+"."};
     if(st===401||st===403)return {code:"not_granted",detalhe,msg:"A chave do "+P.nome+" foi recusada. Confira se copiou a chave inteira, em Configurações."};
@@ -218,8 +256,8 @@ const IA=(()=>{
   }
   /* Ajustes que alguns modelos recusam: sai o ajuste citado no erro e a chamada é refeita (no máximo uma vez cada) */
   const AJUSTES=["reasoning_effort","response_format","max_completion_tokens","max_tokens","temperature"];
-  async function chamarOai(k,corpo,opts={}){
-    const P=OAI[prov];let esperou=false,ultimo=null;
+  async function chamarOai(k,corpo,opts={},pv=prov){
+    const P=OAI[pv];let esperou=false,ultimo=null;
     for(let volta=0;volta<7;volta++){
       const lim=comLimite(opts);let r,j=null;
       try{r=await fetch(P.base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+k},body:JSON.stringify(corpo),signal:lim.signal,credentials:"omit",referrerPolicy:"no-referrer"});
@@ -227,7 +265,7 @@ const IA=(()=>{
       catch(e){lim.fim();if(e&&typeof e.code==="string")throw e;throw lim.erro(e)||{code:"rede",msg:MSG.rede}}
       lim.fim();
       if(r.ok)return j;
-      ultimo=erroOai(r.status,j,corpo.model,k);
+      ultimo=erroOai(r.status,j,corpo.model,k,pv);
       if(r.status===400||r.status===422){const m=msgOai(j);
         let a=AJUSTES.find(x=>x in corpo&&m.includes(x));if(!a&&"response_format" in corpo&&/json/i.test(m)&&!/image/i.test(m))a="response_format";
         if(a){if(a==="max_completion_tokens"&&/unsupported|not supported|unrecognized|unknown|extra/i.test(m)&&!("max_tokens" in corpo))corpo.max_tokens=corpo.max_completion_tokens;delete corpo[a];continue}}
@@ -240,10 +278,12 @@ const IA=(()=>{
   const SIS_JSON="Responda sempre só com JSON válido (o objeto ou o array pedido), sem texto fora dele.";
   /* O modo JSON desses serviços só devolve objeto: nos pedidos de array (cadastro pelas fotos), ele fica desligado */
   const pedeArray=t=>/\barray JSON\b/.test(String(t));
-  async function textoOai(prompt,opts={}){
-    if(opts.pesquisa)throw {code:"pesquisa_indisponivel",msg:INFO[prov].nome+" não pesquisa na web pelo app."};
-    const P=OAI[prov],mod=modelo();
-    if(!mod)throw {code:"modelo",msg:"Escolha o modelo do "+INFO[prov].nome+" em Configurações (toque em Testar para ver a lista)."};
+  /* ctx: a IA reserva ({p,k,m}); sem ele, a IA principal */
+  async function textoOai(prompt,opts={},ctx=null){
+    const pv=ctx?ctx.p:prov,k=ctx?ctx.k:chave;
+    if(opts.pesquisa)throw {code:"pesquisa_indisponivel",msg:INFO[pv].nome+" não pesquisa na web pelo app."};
+    const P=OAI[pv],mod=ctx?ctx.m:modelo();
+    if(!mod)throw {code:"modelo",msg:"Escolha o modelo do "+INFO[pv].nome+" em Configurações (toque em Testar para ver a lista)."};
     const conteudo=[];
     for(let i=0;i<(opts.images||[]).length;i++){const img=await reduzir(opts.images[i]);const tipo=/^image\/(jpeg|png|webp|gif)$/.test(img.type)?img.type:"image/jpeg";
       if(opts.rotulos&&opts.rotulos[i]!=null)conteudo.push({type:"text",text:"Foto da peça "+opts.rotulos[i]+":"});
@@ -253,7 +293,7 @@ const IA=(()=>{
     if(!pedeArray(prompt))corpo.response_format={type:"json_object"};
     corpo[P.tok]=16000;
     if(P.esforco&&(opts.modelTier==="quick"||opts.pensar==="low"))corpo.reasoning_effort="low";
-    const j=await chamarOai(chave,corpo,{...opts,limiteMs:opts.limiteMs||180000});
+    const j=await chamarOai(k,corpo,{...opts,limiteMs:opts.limiteMs||180000},pv);
     const c=j&&Array.isArray(j.choices)&&j.choices[0];
     if(!c||!c.message)throw {code:"invalid_json",text:"",message:"resposta vazia"};
     if(c.message.refusal||c.finish_reason==="content_filter")throw {code:"refusal",msg:MSG.recusa};
@@ -295,7 +335,7 @@ const IA=(()=>{
     return undefined;
   }
   async function json(prompt,opts){
-    const r=await texto(prompt,opts);modeloUsado=String(r.modelo||"").slice(0,60);let v=lerJson(r.texto);
+    const r=await texto(prompt,opts);modeloUsado=String((usouReserva?"reserva "+usouReserva+" ":"")+(r.modelo||"")).slice(0,60);let v=lerJson(r.texto);
     /* Pedido de array respondido com um objeto que só embrulha o array ({"pecas":[...]}): usa o array */
     if(v&&!Array.isArray(v)&&pedeArray(prompt)){const vs=Object.values(v);if(vs.length===1&&Array.isArray(vs[0]))v=vs[0]}
     if(v===undefined)throw {code:"invalid_json",text:r.texto,cortada:!!r.cortada,message:r.cortada?"cut by length":"json inválido",fontes:r.fontes};
@@ -325,5 +365,5 @@ const IA=(()=>{
   const provedores=()=>Object.keys(PROVS);
   /* Modelo que respondeu à última consulta (para o diagnóstico) */
   const ultimoModelo=()=>modeloUsado;
-  return {ultimoModelo,carregar,ativa,provedor,info,provedores,modelo,definirModelo,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
+  return {ultimoModelo,ultimaReserva,infoDe,reservasDisponiveis,reservaAtual,definirReserva,carregar,ativa,provedor,info,provedores,modelo,definirModelo,usar,salvar,apagar,testar,formatoOk,fotosPorChamada,json};
 })();

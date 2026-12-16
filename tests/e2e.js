@@ -33,8 +33,9 @@ const GEM_TODOS=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","
 const CHAVE_GEMINI="AQ.Ab8"+"Teste_x-9".repeat(5)+"Zk";/* formato novo do AI Studio (53 caracteres) */let filaGem=[];const enviadosGem=[];let gemTesteAtraso=0;const enviadosTesteGem=[];
 /* Outras IAs (formato da OpenAI) simuladas: lista de modelos por serviço, fila de respostas e o que foi enviado */
 const OAI_BASE={"api.openai.com":"/v1","api.x.ai":"/v1","api.mistral.ai":"/v1","api.groq.com":"/openai/v1","openrouter.ai":"/api/v1"};
-const CHAVES_OAI={"api.openai.com":"sk-proj-"+"Tt9_".repeat(12),"api.mistral.ai":"Mx7"+"k".repeat(29)};
+const CHAVES_OAI={"api.openai.com":"sk-proj-"+"Tt9_".repeat(12),"api.mistral.ai":"Mx7"+"k".repeat(29),"api.groq.com":"gsk_"+"Gq7".repeat(10)};
 const modelosOai={"api.openai.com":[{id:"gpt-6.1-terra",created:1},{id:"whisper-1",created:9},{id:"gpt-6.2-astra-pro",created:8},{id:"gpt-6.2-terra",created:5},{id:"gpt-6.2-sol",created:5},{id:"gpt-6.2-image",created:7}],
+  "api.groq.com":[{id:"openai/gpt-oss-120b",created:9},{id:"qwen/qwen3.6-27b",created:5},{id:"llama-3.1-8b-instant",created:7}],
   "api.mistral.ai":[{id:"codestral-latest",created:9,capabilities:{vision:false}},{id:"mistral-small-latest",created:5,capabilities:{vision:true}},{id:"mistral-medium-latest",created:4,capabilities:{vision:true}}]};
 let filaOai=[],oaiRecusa=new Set(),oaiSemJson=false;const enviadosOai=[];
 async function prepararRotas(ctx,externos){
@@ -684,6 +685,33 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="anthropic"),"voltar ao Claude: a chave do Claude continua guardada");
     await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
     confere(await p.evaluate(()=>IA.ativa()&&IA.provedor()==="gemini"),"e a do Gemini também");
+    /* IA reserva: Groq responde quando o Gemini está sobrecarregado */
+    log.push("IA reserva (Gemini sobrecarregado → Groq)");
+    await p.check('input[name="cfg-prov"][value="groq"]');await p.waitForTimeout(200);
+    confere(await p.isHidden("#cfg-reserva-box")===false&&!(await p.evaluate(()=>[...document.querySelectorAll("#cfg-reserva option")].some(o=>o.value==="groq"))),"reserva: a IA principal não aparece como reserva dela mesma");
+    await p.fill("#cfg-key",CHAVES_OAI["api.groq.com"]);await p.click("#cfg-key-salvar");await esperaCfg(/salva neste aparelho/);
+    confere(await p.evaluate(()=>IA.provedor()==="groq"&&IA.modelo()==="qwen/qwen3.6-27b"),"Groq: escolhe o Qwen3.6, que lê fotos",await p.evaluate(()=>IA.modelo()));
+    await p.check('input[name="cfg-prov"][value="gemini"]');await p.waitForTimeout(200);
+    const opR=await p.evaluate(()=>[...document.querySelectorAll("#cfg-reserva option")].map(o=>o.value));
+    confere(opR.includes("groq")&&opR.includes("mistral")&&!opR.includes("gemini")&&!opR.includes("anthropic"),"reserva: lista só as IAs no formato da OpenAI com chave salva",opR.join());
+    await p.selectOption("#cfg-reserva","groq");await p.waitForTimeout(200);
+    confere(await p.evaluate(async()=>IA.reservaAtual()==="groq"&&await Dados.config.get("ia_reserva")==="groq")&&/Groq/.test(await p.textContent("#cfg-reserva-nota")),"reserva: Groq escolhida e guardada, com o aviso do envio");
+    await p.click("#cfgClose");await limparHistorico(p);
+    const sob503={status:503,json:{error:{code:503,status:"UNAVAILABLE",message:"The model is overloaded. Please try again later."}}};
+    filaGem=[sob503,sob503];filaOai=[lookF];g0=enviadosGem.length;o0=enviadosOai.length;
+    r=await montar(p,{pedido:"trabalho"});
+    confere(cods(r.principal).slice().sort().join()==="A1,A3,L1,S2,V1"&&enviadosGem.length-g0===2&&enviadosOai.length-o0===1&&enviadosOai[o0].host==="api.groq.com"&&enviadosOai[o0].corpo.model==="qwen/qwen3.6-27b","reserva: Gemini sobrecarregado (2 tentativas, a 2ª num Flash-Lite) → Groq responde",`gem ${enviadosGem.length-g0} oai ${enviadosOai.length-o0}`);
+    confere(enviadosGem[g0+1]&&/flash-lite/.test(enviadosGem[g0+1].modelo)&&enviadosGem[g0+1].modelo!==enviadosGem[g0].modelo,"Gemini: a 2ª tentativa na sobrecarga vai a outro Flash-Lite",enviadosGem.slice(g0).map(x=>x.modelo).join());
+    confere(/IA reserva \(Groq\)/.test(await p.textContent("#globalNotice"))&&!(await p.isHidden("#globalNotice")),"reserva: aviso de quem respondeu",await p.textContent("#globalNotice"));
+    const dgR=await p.evaluate(()=>state.diagnostico.lista[state.diagnostico.lista.length-1]);
+    confere(dgR.tentativas.some(t=>t.ok&&/reserva Groq/.test(t.ia||"")),"diagnóstico: registra que a reserva respondeu",JSON.stringify(dgR.tentativas));
+    filaGem=[sob503,lookF];g0=enviadosGem.length;o0=enviadosOai.length;r=await montar(p,{pedido:"passeio"});
+    confere(cods(r.principal).length>0&&enviadosGem.length-g0===2&&enviadosOai.length===o0&&await p.isHidden("#globalNotice"),"Gemini: sobrecarga que passa na 2ª tentativa não chama a reserva e o aviso some");
+    filaGem=[sob503,sob503];filaOai=[{status:503,json:{error:{message:"over capacity"}}}];g0=enviadosGem.length;o0=enviadosOai.length;
+    r=await montar(p,{pedido:"jantar"});
+    confere(enviadosGem.length-g0===2&&enviadosOai.length-o0===1&&(r.avisos||[]).some(a=>/IA principal e a IA reserva não responderam/.test(a))&&cods(r.principal).length>0,"reserva também falha: look pelas regras, sem novas tentativas",`gem ${enviadosGem.length-g0} oai ${enviadosOai.length-o0} ${JSON.stringify(r.avisos)}`);
+    await p.click("#cfgBtn");await p.selectOption("#cfg-reserva","");await p.waitForTimeout(200);
+    confere(await p.evaluate(async()=>IA.reservaAtual()===""&&await Dados.config.get("ia_reserva")==null),"reserva: Nenhuma desliga");
     await p.click("#cfgClose");
     await ctx.close();
 

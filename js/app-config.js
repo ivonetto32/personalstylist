@@ -22,8 +22,20 @@ function renderIaInfo(){
   const ap=$("#cfg-key-apagar");if(ap)ap.disabled=!on;
   const tb=$("#pf-tend-btn");if(tb){tb.disabled=!on;tb.title=on?"":"Precisa da chave da IA (Configurações)"}
   const cb=$("#pf-corpo-btn");if(cb){cb.disabled=!on;cb.title=on?"":"Precisa da chave da IA (Configurações)"}
+  renderReserva();
   const tn=$("#pf-tend-nota");if(tn)tn.textContent=on?"Consulta a IA (sem pesquisa na web) e mostra uma prévia antes de gravar.":"Disponível só com a chave da IA, em Configurações.";
 }
+/* IA reserva: só aparecem as IAs com chave e modelo já testados neste aparelho (fora a principal); só texto no select */
+function renderReserva(){
+  const sel=$("#cfg-reserva"),nota=$("#cfg-reserva-nota");if(!sel||!nota)return;
+  const lista=IA.reservasDisponiveis(),atual=IA.reservaAtual();
+  sel.textContent="";const o0=document.createElement("option");o0.value="";o0.textContent="Nenhuma";sel.append(o0);
+  lista.forEach(r=>{const o=document.createElement("option");o.value=r.id;o.textContent=r.nome;sel.append(o)});
+  sel.value=lista.some(r=>r.id===atual)?atual:"";
+  const esc=lista.find(r=>r.id===sel.value);
+  if(esc)nota.textContent="Quando a IA principal ("+IA.info().nome+") estiver sobrecarregada ou no limite, o mesmo pedido (lista de peças, perfil, pedido e, se houver, fotos) vai uma vez para a reserva ("+esc.nome+"), e o app avisa quem respondeu. "+(IA.infoDe(esc.id).dados||"");
+  else nota.textContent=lista.length?"Escolha uma IA para responder quando a principal falhar por sobrecarga ou limite.":"Para ter uma reserva: escolha outra IA acima (a Groq, por exemplo, gratuita), salve a chave dela, volte para a principal e escolha a reserva aqui."}
+$("#cfg-reserva").onchange=async()=>{try{await IA.definirReserva($("#cfg-reserva").value)}catch{cfgMsg("Não foi possível salvar a IA reserva.")}renderReserva()};
 /* Modelos que o serviço listou no teste da chave, como sugestões do campo Modelo (só texto) */
 function cfgModelos(t){const dl=$("#cfg-modelo-lista");if(!dl||!t||!Array.isArray(t.modelos))return;dl.textContent="";
   t.modelos.forEach(id=>{const o=document.createElement("option");o.value=id;dl.append(o)})}
