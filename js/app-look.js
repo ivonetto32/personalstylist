@@ -128,7 +128,9 @@ function comoUsar(texto){
   if(texto){const b=document.createElement("strong");b.textContent="Como usar: ";w.append(b,document.createTextNode(texto))}
   return w;
 }
-/* Pedidos simples do dia a dia: vão ao modelo rápido */
+/* Ocasiões fora do trabalho em que a calça continua mesmo no calor (texto sem acento) */
+const RE_FORMAL_CASUAL=/jantar|restaurante|teatro|casamento|formatura|cerimonia|festa|evento|reuniao|entrevista|igreja|missa|culto|aniversario|gala|velorio|batizado|posse|solenidade|congresso|seminario|palestra/;
+/* Pedidos simples do dia a dia: só para o registro do diagnóstico (o modelo rápido foi desligado em 16/12/2026) */
 const RE_SIMPLES=/academia|treino|muscula|corrida|caminhada|mercado|(?<!-)\bfeira\b|farm[aá]cia|padaria|barbeiro|cabeleireiro|m[eé]dico|dentista|consulta|exame|laborat[oó]rio|\bbanco\b|correio|lot[eé]rica/i;
 /* Registro de cada montagem (tempos, modelo, tentativas, motivos e correções), para medir: guarda as 40 últimas */
 function salvarDiag(d){if(!d||!state.col)return;try{d.total_ms=Date.now()-new Date(d.em).getTime();
@@ -274,6 +276,7 @@ async function montarLook(critica,opts){
     :"Ele não marcou reunião, sessão ou evento neste dia: é expediente comum, salvo se o pedido disser outra coisa.\n";
   /* Só as peças pertinentes ao pedido (fora do modo viagem): as de usos especiais (academia, praia, jogo…) só quando o pedido cita o uso; peças de inverno fora dos dias quentes e de verão fora dos dias frios; com máxima a partir de CALOR_SEM_CASACO (25 °C), nenhum casaco, jaqueta ou malha, só o blazer exigido no trabalho */
   const usosPedido=(state.usos||[]).filter(u=>citaUso(ocasiao,u));
+  let calorSemCalca=false;
   if(!vg){
     const pertinente=p=>{if(ehDiaADia(p))return true;const e=usosEsp(p);if(!e.length)return true;return e.some(u=>usosPedido.includes(u))};
     let maxT=temp?Number(temp):NaN;
@@ -282,6 +285,12 @@ async function montarLook(critica,opts){
     const filtrado=disp.filter(p=>pertinente(p)&&climaOk(p));
     const tem=c=>filtrado.some(p=>p.cat===c);
     if(filtrado.length>=3&&tem("S")&&(tem("C")||tem("K"))&&(tem("P")||tem("B")))disp=filtrado;
+    /* Calor em ocasião casual (desde 16/12/2026): com máxima a partir de CALOR_BERMUDA, fora do trabalho, de evento e de ocasião formal,
+       as calças não vão ao pedido se houver bermuda (no feminino: short, bermuda, saia ou vestido). Pedido que cita "calça" mantém as calças */
+    if(!isNaN(maxT)&&maxT>=CALOR_BERMUDA&&!ehTrabalho(ocasiao)&&!evento&&!RE_FORMAL_CASUAL.test(semAcento(ocasiao))&&!/\bcalca/.test(semAcento(ocasiao))){
+      const alt=disp.filter(p=>fem()?["B","J","V"].includes(p.cat):p.cat==="B");
+      if(alt.length&&disp.some(p=>p.cat==="P")){disp=disp.filter(p=>p.cat!=="P");calorSemCalca=true}
+    }
   }
   /* Rodízio forçado (fora do modo viagem): peça usada em 3 dias diferentes da semana anterior descansa nesta montagem.
      No Montar outro para o mesmo pedido, as peças de cima, calças, bermudas, saias, vestidos e casacos dos looks anteriores ficam de fora.
@@ -390,10 +399,9 @@ ${hist}${crit}
 Responda só com JSON neste formato:
 {"principal":{"pecas":["K02","C07","P03","A04","S01"],"porque":"como usar, em até duas frases curtas"},"alternativa":{"pecas":["C05","P01","A04","S03"],"porque":"como usar, em até duas frases curtas"},"lacuna":{"item":"","cor":"","tecido":"","motivo":""},"correcoes":[{"code":"C07","cor":"","formalidade":0,"estacao":"","obs":""}],"aprendizado":"","indisponiveis":[],"recusadas":[],"tipos_recusados":[]}
 (Sem crítica, deixe "correcoes", "recusadas" e "tipos_recusados" como [] e "aprendizado" vazio. Com crítica: em "recusadas", os códigos das peças que a crítica atual manda tirar ou trocar porque ele não as quer (as indisponíveis vão só em "indisponiveis"); em "tipos_recusados", os tipos de peça que ele recusou, em uma ou duas palavras como aparecem nos nomes do inventário (ex.: "camiseta", "polo", "jeans", "moletom"). Nenhuma peça recusada, nesta crítica ou nas anteriores, pode aparecer no look principal nem na alternativa. Use somente códigos do INVENTÁRIO acima, nunca da lista de looks usados.)`;
-  /* Pedidos simples (academia, mercado, barbeiro, médico…) vão ao modelo rápido; trabalho, viagem, eventos e ajustes ficam no padrão.
-     Se o rápido falhar, a nova tentativa usa o padrão (desde 04/12/2026) */
+  /* Todos os pedidos vão ao modelo padrão desde 16/12/2026; "simples" fica só no registro do diagnóstico */
   const simples=!vg&&!ehTrab&&!critica&&RE_SIMPLES.test(ocasiao);
-  const tier0=simples?"quick":"default";
+  const tier0="default";/* modelo rápido desligado em 16/12/2026: seguia pior o perfil e as regras */
   diag={em:new Date().toISOString(),modo:usarIA?"ia":"regras",tipo:ehTrab?"trabalho":simples?"simples":"outro",viagem:!!vg,ajuste:!!critica,novo,pecas:disp.length,caracteres:usarIA?prompt.length:0,consultas_ms:msConsultas,tentativas:[],motivos:[],correcoes:[]};
   /* Montagem por regras: mesmas peças filtradas acima, clima tirado da previsão ou do que foi informado */
   const numDe=(re,t)=>{const m=re.exec(t||"");return m?Number(m[1]):null};
@@ -406,7 +414,7 @@ Responda só com JSON neste formato:
     evitar:novo&&lookAnterior?[...((lookAnterior.principal||{}).pecas||[]),...((lookAnterior.alternativa||{}).pecas||[])]:[],
     usoAlvo:p=>usosEsp(p).some(u=>usosPedido.includes(u)),usoPraiaTreino:usosPedido.length>0,seed:Date.now()+tent});
   ctl=new AbortController();$("#montarBtn").disabled=true;$("#pararBtn").classList.toggle("hidden",!usarIA);
-  st.classList.remove("hidden");st.textContent=!usarIA?"Montando o look pelas regras do app…":simples?"Montando o look… costuma levar de 5 a 15 segundos.":"Montando o look… costuma levar de 15 a 40 segundos.";out.innerHTML="";
+  st.classList.remove("hidden");st.textContent=!usarIA?"Montando o look pelas regras do app…":"Montando o look… costuma levar de 10 a 40 segundos.";out.innerHTML="";
   try{
     state.montando=true;
     const arr=x=>Array.isArray(x)?x:[];
