@@ -55,7 +55,7 @@ const Regras=(()=>{
   function umLook(ctx,alvo){
     if(H.fem())return umLookF(ctx,alvo);
     const disp=ctx.disp,de=c=>disp.filter(p=>p.cat===c);
-    const {quente,frio,muitoFrio}=faixaTemp(ctx);
+    const {quente,semCasaco,frio,muitoFrio}=faixaTemp(ctx);
     const eRegata=p=>/regata/i.test(p.nome||""),eCamiseta=p=>/camiseta|t-shirt/i.test(p.nome||"")&&!/\bpolo\b/i.test(p.nome||"");
     const ePolo=p=>/\bpolo\b/i.test(p.nome||"");
     const nt=p=>nota(p,ctx,alvo);
@@ -81,10 +81,10 @@ const Regras=(()=>{
     if(cima)pecas.push(cima.code);
     /* Blazer: obrigatório no trabalho (salvo "sem blazer"); comum em ocasião formal */
     let blazer=terno?terno.k:null;
-    if(!blazer&&!ctx.semBlz&&(ctx.exigeBlz||(alvo>=4&&!quente))){const bl=de("K").filter(H.ehBlazer);blazer=melhor(bl,p=>nt(p)+penCor(p,baixo)*0.5);if(blazer)pecas.push(blazer.code)}
+    if(!blazer&&!ctx.semBlz&&(ctx.exigeBlz||(alvo>=4&&!semCasaco))){const bl=de("K").filter(H.ehBlazer);blazer=melhor(bl,p=>nt(p)+penCor(p,baixo)*0.5);if(blazer)pecas.push(blazer.code)}
     /* Agasalho no frio (malha, casaco ou jaqueta) */
     if(frio&&(!blazer||muitoFrio)){const ag=de("K").filter(p=>!H.ehBlazer(p)&&p!==blazer);const k=melhor(ag,p=>nt(p)+(muitoFrio&&/sobretudo|casaco|jaqueta|parka|trench/i.test(p.nome||"")?-1:0));if(k)pecas.push(k.code)}
-    if(!cima&&!pecas.some(c=>c[0]==="K")){const k=melhor(de("K"),nt);if(k)pecas.push(k.code)}
+    if(!cima&&!semCasaco&&!pecas.some(c=>c[0]==="K")){const k=melhor(de("K"),nt);if(k)pecas.push(k.code)}
     /* Sapato */
     const sap=melhor(de("S"),p=>nt(p)+(baixo&&baixo.cat==="B"&&/sapato social|oxford|derby/i.test(p.nome||"")?2:0));if(sap)pecas.push(sap.code);
     /* Acessórios: cinto com calça (cor do sapato), relógio, óculos de sol, gravata */
@@ -98,7 +98,7 @@ const Regras=(()=>{
     return {pecas:[...new Set(pecas)],porque:comoUsar({cima,blazer,terno,grav,cinto,ctx,alvo})};
   }
   /* Faixas de temperatura pela máxima do dia (°C) */
-  const faixaTemp=ctx=>({quente:ctx.maxT!=null&&ctx.maxT>=27,frio:ctx.maxT!=null&&ctx.maxT<=18,muitoFrio:ctx.maxT!=null&&ctx.maxT<=12});
+  const faixaTemp=ctx=>({quente:ctx.maxT!=null&&ctx.maxT>=27,semCasaco:ctx.maxT!=null&&ctx.maxT>=CALOR_SEM_CASACO,frio:ctx.maxT!=null&&ctx.maxT<=18,muitoFrio:ctx.maxT!=null&&ctx.maxT<=12});
   /* Fecha o "como usar": a frase das peças (f1) e a do clima (chuva, manhã fria), cada uma com inicial maiúscula */
   function fraseComoUsar(f1,ctx){
     let s=f1.length?f1[0].charAt(0).toUpperCase()+f1.join(", ").slice(1)+".":"";
@@ -125,7 +125,7 @@ const Regras=(()=>{
   const grande=p=>/maxi|grande|statement|volumos|marcante/.test(semAcento([p.nome,p.detalhe].join(" ")));
   function umLookF(ctx,alvo){
     const disp=ctx.disp,de=c=>disp.filter(p=>p.cat===c),sub=p=>H.subOf(p);
-    const {quente,frio,muitoFrio}=faixaTemp(ctx);
+    const {quente,semCasaco,frio,muitoFrio}=faixaTemp(ctx);
     const treino=ctx.usoPraiaTreino&&alvo<=1.5,noite=/jantar|festa|noite|teatro|casamento|formatura|aniversario|bar\b|show/.test(semAcento(ctx.ocasiao));
     const nt=p=>nota(p,ctx,alvo);const pecas=[];
     /* Base: vestido (ou macacão) ou parte de cima com calça, saia, short ou bermuda */
@@ -144,9 +144,9 @@ const Regras=(()=>{
     const base=vestido||cima;
     /* Terceira peça: blazer em ocasião formal (sem calor), agasalho no frio */
     let blazer=null;
-    if(!ctx.semBlz&&alvo>=4&&!quente){blazer=melhor(de("K").filter(H.ehBlazer),p=>nt(p)+penCor(p,base)*0.5);if(blazer)pecas.push(blazer.code)}
+    if(!ctx.semBlz&&alvo>=4&&!semCasaco){blazer=melhor(de("K").filter(H.ehBlazer),p=>nt(p)+penCor(p,base)*0.5);if(blazer)pecas.push(blazer.code)}
     if(frio&&(!blazer||muitoFrio)){const k=melhor(de("K").filter(p=>p!==blazer&&!H.ehBlazer(p)),p=>nt(p)+(muitoFrio&&/sobretudo|casaco|trench|parka/.test(semAcento(p.nome))?-1:0));if(k)pecas.push(k.code)}
-    if(!base&&!pecas.some(c=>c[0]==="K")){const k=melhor(de("K"),nt);if(k)pecas.push(k.code)}
+    if(!base&&!semCasaco&&!pecas.some(c=>c[0]==="K")){const k=melhor(de("K"),nt);if(k)pecas.push(k.code)}
     /* Sapato: salto e sapatilha nas ocasiões formais, tênis e rasteira no casual, tênis no treino */
     const sap=melhor(de("S"),p=>{const t=semAcento(p.nome);return nt(p)+(treino&&!/tenis/.test(t)?4:0)+(alvo>=4&&/tenis|rasteir|chinelo/.test(t)?3:0)+(alvo<=2&&/salto|scarpin|stiletto/.test(t)?2:0)});
     if(sap)pecas.push(sap.code);

@@ -1,6 +1,9 @@
 /* Ajudantes usados por mais de um arquivo do app (carregado antes de dados.js, ia.js, clima.js, regras.js e dos js/app-*.js) */
 /* Lista sem repetições, na ordem em que aparecem */
 const uniq=a=>[...new Set(a)];
+/* Calor: com máxima a partir daqui, o look não leva casaco, jaqueta, malha nem agasalho (só o blazer exigido no trabalho), desde 16/12/2026 */
+const CALOR_SEM_CASACO=25;
+const TXT_CALOR=`Com máxima de ${CALOR_SEM_CASACO} °C ou mais, não inclua casaco, jaqueta, malha nem agasalho; no trabalho, o blazer exigido é a única exceção.`;
 "use strict";
 /* Texto em minúsculas e sem acento, para comparar palavras */
 const semAcento=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");

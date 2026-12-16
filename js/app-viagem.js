@@ -50,7 +50,7 @@ ${escolhas}
 MALA ATUAL ${COLUNAS_INV}
 ${invMala}
 ${modo==="ajustar"?"\nRESTANTE DO GUARDA-ROUPA (pode acrescentar daqui)\n"+invResto+"\n":""}
-${fem()?REGRA_MALA_F:""}Regras gerais: todo look com calça de passantes leva cinto da cor do sapato; se houver relógio na mala, ele entra em todos os looks; óculos de sol nos dias de sol ao ar livre; no máximo 3 pares de sapatos; em calor ou praia, use bermudas (categoria B).
+${fem()?REGRA_MALA_F:""}Regras gerais: todo look com calça de passantes leva cinto da cor do sapato; se houver relógio na mala, ele entra em todos os looks; óculos de sol nos dias de sol ao ar livre; no máximo 3 pares de sapatos; em calor ou praia, use bermudas (categoria B). ${TXT_CALOR.replace("Com máxima","Nos dias com máxima")}
 ${tarefa}
 ${comoUsarTxt()}
 Responda só com JSON:
@@ -224,7 +224,7 @@ ${regrasViagemTxt(tipoVg,semBlzVg)}
 INVENTÁRIO ${COLUNAS_INV}
 ${inv}
 
-${fem()?REGRA_MALA_F:""}Regras: monte uma mala enxuta, com o menor conjunto de peças que cubra todos os dias e compromissos com bom gosto. Priorize peças versáteis que combinem entre si: repita calças, blazers e sapatos entre os dias e varie as camisas. Considere o clima do destino. Em viagens de calor ou de praia, inclua bermudas (categoria B): as de poliéster ou marcadas "de praia" nas observações são para a praia, e as de sarja, linho ou jeans para passeios. No máximo 3 pares de sapatos; leve cinto(s) combinando com os sapatos (cintos não precisam de marcação de trabalho), um relógio que combine com os looks (social se houver compromissos de trabalho), óculos de sol se houver previsão de sol, e gravatas: em viagem a trabalho, a gravata de cada look de trabalho; nas demais, se a programação pedir. ${regraTerno()}${regraTend()} Monte um look por dia ou por compromisso, usando só peças da mala.
+${fem()?REGRA_MALA_F:""}Regras: monte uma mala enxuta, com o menor conjunto de peças que cubra todos os dias e compromissos com bom gosto. Priorize peças versáteis que combinem entre si: repita calças, blazers e sapatos entre os dias e varie as camisas. Considere o clima do destino. ${TXT_CALOR.replace("Com máxima","Nos dias com máxima")} Em viagens de calor ou de praia, inclua bermudas (categoria B): as de poliéster ou marcadas "de praia" nas observações são para a praia, e as de sarja, linho ou jeans para passeios. No máximo 3 pares de sapatos; leve cinto(s) combinando com os sapatos (cintos não precisam de marcação de trabalho), um relógio que combine com os looks (social se houver compromissos de trabalho), óculos de sol se houver previsão de sol, e gravatas: em viagem a trabalho, a gravata de cada look de trabalho; nas demais, se a programação pedir. ${regraTerno()}${regraTend()} Monte um look por dia ou por compromisso, usando só peças da mala.
 ${comoUsarTxt()}
 Responda só com JSON neste formato:
 {"pecas":["K09","C02","P14","S08"],"dias":[{"titulo":"Dia 1 — reunião","tipo":"terno","pecas":["K09","C02","P14","S08"],"porque":"como usar, em uma frase curta"}],"dicas":"uma ou duas frases, como o que vestir no deslocamento"}`;

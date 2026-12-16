@@ -190,6 +190,18 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     r=await montar(p,{pedido:""});
     confere(!!r&&temCat(r.principal,"S")&&(temCat(r.principal,"P")||temCat(r.principal,"B")),"pedido em branco: monta look do dia a dia",cods(r.principal).join());
 
+    /* Calor (desde 16/12/2026): com máxima de 25 °C ou mais, nada de casaco, jaqueta ou malha; no trabalho, só o blazer exigido */
+    const temp=v=>p.evaluate(x=>{document.querySelector("#temp").value=x},v);
+    const semK=l=>!cods(l).some(c=>c[0]==="K");
+    for(const t of ["25","28"]){await temp(t);
+      for(const ped of ["médico","jantar","passeio no parque"]){r=await montar(p,{pedido:ped});
+        confere(semK(r.principal)&&semK(r.alternativa),`calor ${t} °C, regras, "${ped||"em branco"}": sem casaco, jaqueta nem malha`,cods(r.principal)+" / "+cods(r.alternativa))}
+      r=await montar(p,{pedido:"trabalho"});
+      confere(cods(r.principal).some(c=>["K1","K2","K3"].includes(c))&&!cods(r.principal).includes("K4"),`calor ${t} °C, regras, trabalho: só o blazer`,cods(r.principal).join())}
+    await temp("10");r=await montar(p,{pedido:"passeio no parque"});
+    confere(cods(r.principal).includes("K4"),"frio 10 °C, regras, passeio: leva agasalho",cods(r.principal).join());
+    await temp("");
+
     /* Ajustar e Montar outro */
     log.push("Ajustar, Montar outro, descanso e rodízio");
     r=await montar(p,{pedido:"trabalho"});const antes=cods(r.principal);const cam=antes.find(c=>c[0]==="C");
@@ -307,6 +319,25 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(!cods(r.principal).includes("C4"),"IA: peça não marcada sai do look de trabalho",cods(r.principal).join());
     confere(!(cods(r.principal).includes("P2")&&!cods(r.principal).includes("K2")),"IA: calça do terno corrigida",cods(r.principal).join());
     confere(!/Troquei|Incluí/.test(await p.textContent("#lookOut")),"IA: correção que deixa o look completo não gera aviso",(r.avisos||[]).join(" | "));
+    /* Calor com a IA: as jaquetas e malhas nem vão no pedido; se a IA inventar uma, ela sai do look */
+    const tempIA=v=>p.evaluate(x=>{document.querySelector("#temp").value=x},v);
+    const ultPedido=()=>JSON.stringify(enviados[enviados.length-1]);
+    const linhasK=t=>t.split("\\n").filter(l=>/^K\d/.test(l)).map(l=>l.slice(0,2));
+    await tempIA("28");
+    filaIA=[lookIA(["C3","P4","S3","K3"],["C1","P3","S3"])];
+    r=await montar(p,{pedido:"médico"});
+    let pedTxt=ultPedido();
+    confere(!linhasK(pedTxt).length,"IA, calor 28 °C, médico: nenhum casaco, jaqueta ou malha no pedido",linhasK(pedTxt).join());
+    confere(/25 °C ou mais, não inclua casaco, jaqueta, malha nem agasalho/.test(pedTxt),"IA: regra do calor no pedido");
+    confere(!cods(r.principal).includes("K3")&&!cods(r.alternativa).includes("K3"),"IA, calor: casaco que a IA puser por conta sai do look",cods(r.principal).join());
+    filaIA=[lookIA(["K1","C2","P3","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"])];
+    r=await montar(p,{pedido:"trabalho"});pedTxt=ultPedido();
+    confere(linhasK(pedTxt).includes("K1")&&!linhasK(pedTxt).includes("K4")&&cods(r.principal).includes("K1"),"IA, calor 28 °C, trabalho: blazer continua, jaqueta e malha não",cods(r.principal).join());
+    await tempIA("20");
+    filaIA=[lookIA(["C3","P4","S3","K4"],["C1","P3","S3"])];
+    r=await montar(p,{pedido:"passeio"});
+    confere(linhasK(ultPedido()).includes("K4")&&cods(r.principal).includes("K4"),"IA, 20 °C: malha continua disponível",cods(r.principal).join());
+    await tempIA("");
     /* Endireitar as fotos com a IA (Claude: 5 fotos por consulta, modelo rápido) */
     const nFotos=await p.evaluate(()=>state.pieces.filter(x=>x.assetId).length);
     filaIA=Array(Math.ceil(nFotos/5)).fill(0).map((_,i)=>Array(5).fill(0).map((_,j)=>({girar:i===0&&j===0?180:0})));
