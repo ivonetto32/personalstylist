@@ -86,7 +86,7 @@ const Regras=(()=>{
     if(frio&&(!blazer||muitoFrio)){const ag=de("K").filter(p=>!H.ehBlazer(p)&&p!==blazer);const k=melhor(ag,p=>nt(p)+(muitoFrio&&/sobretudo|casaco|jaqueta|parka|trench/i.test(p.nome||"")?-1:0));if(k)pecas.push(k.code)}
     if(!cima&&!semCasaco&&!pecas.some(c=>c[0]==="K")){const k=melhor(de("K"),nt);if(k)pecas.push(k.code)}
     /* Sapato */
-    const sap=melhor(de("S"),p=>nt(p)+(baixo&&baixo.cat==="B"&&/sapato social|oxford|derby/i.test(p.nome||"")?2:0));if(sap)pecas.push(sap.code);
+    const sap=melhor(de("S"),p=>nt(p)+(ehBaixoCasual(baixo)&&ehSapatoSocial(p)?8:0));if(sap)pecas.push(sap.code);
     /* Acessórios: cinto com calça (cor do sapato), relógio, óculos de sol, gravata */
     const acs=de("A"),sub=p=>H.subOf(p);
     let cinto=null;

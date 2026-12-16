@@ -337,6 +337,16 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     filaIA=[lookIA(["C3","P4","S3","K4"],["C1","P3","S3"])];
     r=await montar(p,{pedido:"passeio"});
     confere(linhasK(ultPedido()).includes("K4")&&cods(r.principal).includes("K4"),"IA, 20 °C: malha continua disponível",cods(r.principal).join());
+    /* Sapato social com jeans ou bermuda: o app troca pelo tênis e avisa (desde 16/12/2026) */
+    filaIA=[lookIA(["C5","P4","S2","A4"],["C8","B1","S1"])];
+    r=await montar(p,{pedido:"passeio"});pedTxt=ultPedido();
+    confere(/Sapato social \(derby, oxford, cap toe\) só vai com calça social/.test(pedTxt),"IA: regra do sapato social no pedido");
+    confere(!cods(r.principal).includes("S2")&&cods(r.principal).includes("S3"),"IA: sapato social com jeans vira tênis",cods(r.principal).join());
+    confere(!cods(r.alternativa).includes("S1")&&cods(r.alternativa).some(c=>c[0]==="S"),"IA: sapato social com bermuda é trocado",cods(r.alternativa).join());
+    confere((r.avisos||[]).some(a=>/sapato social não combina/.test(a)),"IA: troca do sapato avisada",(r.avisos||[]).join(" | "));
+    filaIA=[lookIA(["K1","C2","P3","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"])];
+    r=await montar(p,{pedido:"trabalho"});
+    confere(cods(r.principal).includes("S2")&&cods(r.alternativa).includes("S1"),"IA: sapato social com chino e calça social continua",cods(r.principal).join()+" / "+cods(r.alternativa).join());
     await tempIA("");
     /* Endireitar as fotos com a IA (Claude: 5 fotos por consulta, modelo rápido) */
     const nFotos=await p.evaluate(()=>state.pieces.filter(x=>x.assetId).length);
@@ -547,6 +557,10 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(enviados.length-n1===1&&cods(r.principal).slice().sort().join()==="A1,A3,L1,S2,V1","IA: vestido aceito como look completo (sem pedir de novo)",cods(r.principal).join());
     const txtLook=JSON.stringify(enviados[n1]);
     confere(/de uma mulher/.test(txtLook)&&/ACESSÓRIOS/.test(txtLook)&&!/gravata/i.test(txtLook)&&!/\bele\b/.test(JSON.parse(txtLook).messages[0].content.find(b=>b.type==="text").text),"IA: pedido no feminino, com regras de acessórios e sem gravata");
+    confere(!/Sapato social \(derby/.test(txtLook),"IA: regra do sapato social só no masculino (perfil feminino não recebe)");
+    filaIA=[{principal:{pecas:["C4","P2","S1","L1"],porque:"."},alternativa:{pecas:["C1","J1","S2","L1"],porque:"."},lacuna:{item:"",cor:"",tecido:"",motivo:""},correcoes:[],aprendizado:"",indisponiveis:[],recusadas:[],tipos_recusados:[]}];
+    r=await montar(p,{pedido:"passeio"});
+    confere(cods(r.principal).includes("S1")&&!(r.avisos||[]).some(a=>/sapato social/.test(a)),"IA, feminino: sapato não é trocado pela regra masculina",cods(r.principal).join());
     pesquisaWeb=false;filaIA=[{tendencias:"Tons terrosos e alfaiataria fluida.",datadas:"skinny jeans"},...Array(Math.ceil((PECAS_F.length+2)/8)).fill(0).map(()=>({pecas:[{code:"P2",motivo:"modelagem datada"}]}))];
     await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
