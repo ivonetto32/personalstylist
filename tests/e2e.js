@@ -202,6 +202,18 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cods(r.principal).includes("K4"),"frio 10 °C, regras, passeio: leva agasalho",cods(r.principal).join());
     await temp("");
 
+    /* Sapatos de trabalho também descansam (desde 17/12/2026): o usado hoje fica fora amanhã; se todos descansam, volta o mais parado */
+    log.push("Descanso dos sapatos de trabalho");
+    await limparHistorico(p);
+    const usarEm=(id,pecas,d)=>p.evaluate(async([id,pecas,d])=>{await state.col.doc(id).set({kind:"look",pecas,ocasiao:"trabalho",porque:"",criadoEm:d+"T10:00:00.000Z",usadoEm:d})},[id,pecas,d]);
+    await usarEm("look_sap1",["K1","C1","P1","S1","A1"],hojeIso());await p.waitForFunction(()=>state.looks.some(l=>(l.pecas||[]).includes("S1")));
+    r=await montar(p,{pedido:"trabalho",quando:"1"});
+    confere(!cods(r.principal).includes("S1")&&!cods(r.alternativa).includes("S1")&&cods(r.principal).includes("S2"),"sapato de trabalho usado hoje descansa amanhã",cods(r.principal).join()+" / "+cods(r.alternativa).join());
+    await usarEm("look_sap2",["K3","C2","P3","S2","A2"],hojeIso(-1));await p.waitForFunction(()=>state.looks.some(l=>(l.pecas||[]).includes("S2")));
+    r=await montar(p,{pedido:"trabalho",quando:"1"});
+    confere(cods(r.principal).includes("S2")&&r.avisos.some(a=>/S2/.test(a)),"todos os sapatos de trabalho descansando: volta o mais parado, com aviso",cods(r.principal).join()+" — "+r.avisos.join(" | "));
+    await limparHistorico(p);
+
     /* Ajustar e Montar outro */
     log.push("Ajustar, Montar outro, descanso e rodízio");
     r=await montar(p,{pedido:"trabalho"});const antes=cods(r.principal);const cam=antes.find(c=>c[0]==="C");
@@ -307,6 +319,24 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(env&&env.model&&!/sk-ant/.test(txtEnv),"IA: a chave não vai no corpo",env&&env.model);
     confere(!/peca_|foto_|data:image|blob:/.test(txtEnv),"IA: sem fotos nem ids internos no pedido do look");
     confere(/Pessoa fictícia|PERFIL/.test(txtEnv)&&/C1/.test(txtEnv),"IA: vão perfil e peças");
+    /* Rodízio obrigatório (desde 17/12/2026): num tipo com 5 opções ou mais, só a metade parada há mais tempo vai ao pedido (no mínimo 4).
+       Passeio: C1, C2, C3, C4, C5 e C8 (6 camisas) → ficam 4. Sai primeiro a usada (C1, há 12 dias, fora do descanso de 10),
+       depois a sugerida mais recente (C4, há 5 dias; C5 foi sugerida há 6 e fica); nunca usadas nem sugeridas ficam */
+    log.push("Rodízio obrigatório");
+    await limparHistorico(p);
+    await p.evaluate(async([du,ds,ds2,ds3])=>{await state.col.doc("look_rod").set({kind:"look",pecas:["C1","P4","S3"],ocasiao:"passeio",porque:"",criadoEm:du+"T10:00:00.000Z",usadoEm:du});
+      await state.col.doc("sugestoes").set({kind:"sugestoes",lista:[{data:ds3,quando:ds3,pecas:["C8"],principal:["C8","P3"]},{data:ds2,quando:ds2,pecas:["C5"],principal:["C5","P4"]},{data:ds,quando:ds,pecas:["C4"],principal:["C4","P4"]}]})},[hojeIso(-12),hojeIso(-5),hojeIso(-6),hojeIso(-20)]);
+    await p.waitForFunction(()=>state.looks.some(l=>(l.pecas||[]).includes("C1"))&&state.sugestoes&&state.sugestoes.lista.length);
+    const noPedido=(env,c)=>new RegExp("\\\\n"+c+" \\|").test(JSON.stringify(env));
+    filaIA=[lookIA(["C2","P3","S3"],["C3","P3","S3"])];
+    r=await montar(p,{pedido:"passeio"});let envR=enviados[enviados.length-1];
+    confere(["C2","C3","C5","C8"].every(c=>noPedido(envR,c))&&!["C1","C4"].some(c=>noPedido(envR,c)),"rodízio: vão ao pedido só as 4 camisas paradas há mais tempo",["C1","C2","C3","C4","C5","C8"].map(c=>c+(noPedido(envR,c)?"+":"-")).join(" "));
+    confere(await p.waitForFunction(()=>{const l=(state.diagnostico&&state.diagnostico.lista)||[];const u=l[l.length-1];return u&&u.rodizio_fora>=2},null,{timeout:5000}).then(()=>true,()=>false),"rodízio: o diagnóstico conta as peças que ficaram de fora");
+    confere(await p.evaluate(d=>state.sugestoes.lista.some(s=>s.data===d),hojeIso(-20)),"rodízio: a sugestão de 20 dias atrás continua guardada (30 dias)");
+    filaIA=[lookIA(["C4","P3","S3"],["C2","P3","S3"])];
+    r=await montar(p,{pedido:"passeio com a C4"});envR=enviados[enviados.length-1];
+    confere(noPedido(envR,"C4"),"rodízio: peça citada pelo código no pedido vai sempre");
+    await limparHistorico(p);
     /* formato errado → mensagem, ver resposta, e botão de regras */
     filaIA=["isto não é json","nem isto"];
     r=await montar(p,{pedido:"trabalho"});

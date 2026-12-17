@@ -210,10 +210,8 @@ async function montarLook(critica,opts){
   disp=disp.filter(okTrib);
   /* Gravata em todo look de trabalho (mesmo sem terno: vai junto para reunião de última hora) */
   const trabGrav=!fem()&&(!vg||vgTrab)&&ehTrabalho($("#ocasiao").value.trim()||"dia de trabalho");
-  /* Sapatos marcados para o trabalho não descansam nos pedidos de trabalho (podem repetir) */
-  const sapLivre=p=>trabTrib&&p.cat==="S";
   /* Descanso das peças (fora do modo viagem): camisas 10 dias e gravatas 7 (contando o próprio dia); calças, bermudas, saias, vestidos, casacos e sapatos 4 dias;
-     o look principal sugerido nos 2 dias anteriores também descansa (camisas, calças, bermudas, saias, vestidos e casacos), mesmo sem registro de uso */
+     o look principal sugerido nos 2 dias anteriores também descansa (camisas, calças, bermudas, saias, vestidos, casacos e sapatos), mesmo sem registro de uso */
   const quandoBase=$("#quando").value||today();
   /* Peças que voltaram do descanso: o aviso de repetição só aparece se a peça entrar no look (abaixo, depois de montado) */
   const voltas=[];
@@ -228,7 +226,7 @@ async function montarLook(critica,opts){
     const descansa0=p=>{if(doLook.has(p.code))return false;
       if(p.cat==="A")return subOf(p)==="Gravatas"&&uGrav.has(p.code);
       if(p.cat==="C")return uCam.has(p.code)||sugP.has(p.code);
-      if(p.cat==="S")return !sapLivre(p)&&uPeca.has(p.code);
+      if(p.cat==="S")return uPeca.has(p.code)||sugP.has(p.code);/* sapatos de trabalho também descansam, e o sugerido também (desde 17/12/2026) */
       if(["P","B","K","J","V"].includes(p.cat))return uPeca.has(p.code)||sugP.has(p.code);
       return false};
     const blzLivre=disp.some(p=>blz(p)&&!descansa0(p));
@@ -305,7 +303,7 @@ async function montarLook(critica,opts){
     const outro=novo&&lookAnterior&&lookAnterior.quando===quandoBase&&semAcento(lookAnterior.ocasiao||"")===semAcento(ocasiao)?new Set(pecasDe(lookAnterior).filter(c=>/^[CPBKJV]/.test(c))):new Set();
     const temTrib=ehTrabalho(ocasiao)&&disp.some(p=>p.tribunal);/* blazers de trabalho contam à parte */
     const conta=p=>!temTrib||p.tribunal;
-    const evita=p=>["C","P","B","J","V","K","S"].includes(p.cat)&&!sapLivre(p)&&!manter.has(p.code)&&(outro.has(p.code)||(dias[p.code]?dias[p.code].size:0)>=3);
+    const evita=p=>["C","P","B","J","V","K","S"].includes(p.cat)&&!manter.has(p.code)&&(outro.has(p.code)||(dias[p.code]?dias[p.code].size:0)>=3);
     const grupo=p=>p.cat==="K"&&trabBlz&&blz(p)?"blz":p.cat;
     [...new Set(disp.map(grupo))].forEach(g=>{
       if(g==="A"||g==="O")return;
@@ -324,6 +322,30 @@ async function montarLook(critica,opts){
   const semTipoGrav=t=>!(trabGrav&&/gravata/i.test(t));
   const recusadas=new Set(Array.isArray(ped.recusadas)?ped.recusadas:[]),tiposRec=(Array.isArray(ped.tipos)?ped.tipos:[]).filter(semTipoGrav);
   disp=aplicarRecusas(disp,recusadas,tiposRec,avisos);
+  /* Rodízio obrigatório (fora do modo viagem, desde 17/12/2026): em cada grupo com 5 opções ou mais, só vai ao pedido a metade
+     há mais tempo sem aparecer (no mínimo 4, para a IA ainda ter como combinar cores), com IA ou por regras. Vale o último uso registrado; a peça nunca registrada vale pela
+     última vez em que foi sugerida no look principal, para o rodízio andar mesmo sem "Usei hoje". Ficam sempre: as peças do look
+     em ajuste, as citadas pelo código no pedido ou no ajuste e as que formam terno ou conjunto. */
+  let foraRodizio=0;
+  if(!vg){
+    const ultUso={},ultSug={};
+    state.looks.forEach(l=>usosDe(l).forEach(dt=>{if(dt<=quandoBase)(l.pecas||[]).forEach(c=>{if(!ultUso[c]||dt>ultUso[c])ultUso[c]=dt})}));
+    ((state.sugestoes&&state.sugestoes.lista)||[]).forEach(s=>{const d=s.quando||s.data;
+      if(typeof d==="string"&&Array.isArray(s.principal))s.principal.forEach(c=>{if(typeof c==="string"&&(!ultSug[c]||d>ultSug[c]))ultSug[c]=d})});
+    const fixas=new Set([...codigosNoTexto(ocasiao+" "+(critica||"")),...(critica&&!novo&&lookAnterior?[...((lookAnterior.principal||{}).pecas||[]),...((lookAnterior.alternativa||{}).pecas||[])]:[])]);
+    const fixa=p=>fixas.has(p.code)||!!p.terno;
+    /* Nunca usada antes de usada; entre as nunca usadas, a sugerida há mais tempo (ou nunca) primeiro; empate sorteado */
+    const chave=p=>ultUso[p.code]?"1"+ultUso[p.code]:"0"+(ultSug[p.code]||"0000");
+    const grupoR=p=>{if(p.cat==="A")return ehGravata(p)?"grav":null;if(!["C","P","B","J","V","K","S"].includes(p.cat))return null;
+      const u=ehDiaADia(p)?"g":(usosEsp(p)[0]||{nome:"g"}).nome;return (p.cat==="K"&&blz(p)?"blz":p.cat)+"|"+u};
+    const grupos={};disp.forEach(p=>{const g=grupoR(p);if(g)(grupos[g]=grupos[g]||[]).push(p)});
+    const sai=new Set();
+    Object.values(grupos).forEach(gr=>{
+      const tira=gr.length-Math.max(4,Math.ceil(gr.length/2));if(tira<=0)return;
+      gr.filter(p=>!fixa(p)).map(p=>({p,k:chave(p),r:Math.random()})).sort((a,b)=>b.k.localeCompare(a.k)||a.r-b.r).slice(0,tira).forEach(x=>sai.add(x.p.code));
+    });
+    if(sai.size){disp=disp.filter(p=>!sai.has(p.code));foraRodizio=sai.size}
+  }
   const lim=today(-13);
   /* Só os códigos que ainda podem entrar: código fora do inventário no pedido leva a IA a copiá-lo (desde 04/12/2026) */
   const noInv=new Set(disp.map(p=>p.code));
@@ -402,7 +424,7 @@ Responda só com JSON neste formato:
   /* Todos os pedidos vão ao modelo padrão desde 16/12/2026; "simples" fica só no registro do diagnóstico */
   const simples=!vg&&!ehTrab&&!critica&&RE_SIMPLES.test(ocasiao);
   const tier0="default";/* modelo rápido desligado em 16/12/2026: seguia pior o perfil e as regras */
-  diag={em:new Date().toISOString(),modo:usarIA?"ia":"regras",tipo:ehTrab?"trabalho":simples?"simples":"outro",viagem:!!vg,ajuste:!!critica,novo,pecas:disp.length,caracteres:usarIA?prompt.length:0,consultas_ms:msConsultas,tentativas:[],motivos:[],correcoes:[]};
+  diag={em:new Date().toISOString(),modo:usarIA?"ia":"regras",tipo:ehTrab?"trabalho":simples?"simples":"outro",viagem:!!vg,ajuste:!!critica,novo,pecas:disp.length,rodizio_fora:foraRodizio,caracteres:usarIA?prompt.length:0,consultas_ms:msConsultas,tentativas:[],motivos:[],correcoes:[]};
   /* Montagem por regras: mesmas peças filtradas acima, clima tirado da previsão ou do que foi informado */
   const numDe=(re,t)=>{const m=re.exec(t||"");return m?Number(m[1]):null};
   const climaR={maxT:temp?Number(temp):numDe(/máxima (-?\d+)/,previsao),minT:temp?Number(temp):numDe(/mínima (-?\d+)/,previsao),
@@ -549,8 +571,9 @@ Responda só com JSON neste formato:
     }
     try{
       const novas=[...new Set([...res.principal.pecas,...res.alternativa.pecas])];
-      const lim7=today(-6);
-      const lista=[...((state.sugestoes&&state.sugestoes.lista)||[]).filter(s=>s.data>=lim7),{data:today(),quando:quandoBase,pecas:novas,principal:uniq(res.principal.pecas)}].slice(-40);
+      /* 30 dias de sugestões (eram 7 até 17/12/2026): o rodízio obrigatório usa a data da última sugestão de cada peça nunca registrada */
+      const lim30=today(-29);
+      const lista=[...((state.sugestoes&&state.sugestoes.lista)||[]).filter(s=>s.data>=lim30),{data:today(),quando:quandoBase,pecas:novas,principal:uniq(res.principal.pecas)}].slice(-150);
       state.sugestoes={kind:"sugestoes",lista};
       state.col.doc("sugestoes").set({kind:"sugestoes",lista}).catch(()=>{});
     }catch{}
