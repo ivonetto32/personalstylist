@@ -202,6 +202,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
 
     r=await montar(p,{pedido:""});
     confere(!!r&&temCat(r.principal,"S")&&(temCat(r.principal,"P")||temCat(r.principal,"B")),"pedido em branco: monta look do dia a dia",cods(r.principal).join());
+    confere(!r.agenda&&!cods(r.principal).some(c=>["A1","A2"].includes(c))&&!cods(r.principal).some(c=>["K1","K2","K3"].includes(c)),"pedido em branco: não é dia de trabalho (sem blazer nem gravata)",cods(r.principal).join());
 
     /* Calor (desde 16/12/2026): com máxima de 25 °C ou mais, nada de casaco, jaqueta ou malha; no trabalho, só o blazer exigido */
     const temp=v=>p.evaluate(x=>{document.querySelector("#temp").value=x},v);

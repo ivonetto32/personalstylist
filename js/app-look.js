@@ -181,6 +181,8 @@ async function montar(critica,opts){
   if(state.emMontagem)return;state.emMontagem=true;$("#montarBtn").disabled=true;
   try{return await montarLook(critica,opts)}finally{state.emMontagem=false;$("#montarBtn").disabled=false}
 }
+/* Pedido em branco: look do dia a dia, como diz a Ajuda (até 17/12/2026 virava "dia de trabalho", com blazer, gravata e só peças do trabalho) */
+const PEDIDO_VAZIO="dia a dia";
 async function montarLook(critica,opts){
   const st=$("#lookStatus"),out=$("#lookOut");const lookAnterior=state.current;limitesQuando();
   const t0=Date.now();let diag=null;
@@ -199,17 +201,17 @@ async function montarLook(critica,opts){
   const semBlz=RE_SEM_BLZ.test(($("#ocasiao").value||"")+" "+(critica||""));
   /* No modo viagem, as regras do trabalho valem quando a viagem é a trabalho */
   const vgTrab=!!vg&&(vg.tipo==="trab"||vg.tipo==="trab_reun");
-  const trabBlz=!fem()&&(!vg||vgTrab)&&!semBlz&&ehTrabalho($("#ocasiao").value.trim()||"dia de trabalho");
+  const trabBlz=!fem()&&(!vg||vgTrab)&&!semBlz&&ehTrabalho($("#ocasiao").value.trim()||PEDIDO_VAZIO);
   /* Peças fora (lavanderia, sem passar) valem para a data do look, não para o dia de hoje */
   const foraHoje=state.foraHoje&&state.foraHoje.data===($("#quando").value||today())?(state.foraHoje.pecas||[]):[];
   disp=disp.filter(p=>!foraHoje.includes(p.code));
   /* Pedido de trabalho (fora do modo viagem): só vão para o assessor as peças marcadas para o trabalho,
      mais cintos, relógios e óculos, que não precisam de marcação. Sem nenhuma peça marcada, a regra não se aplica. */
-  const trabTrib=(!vg||vgTrab)&&ehTrabalho($("#ocasiao").value.trim()||"dia de trabalho")&&disp.some(p=>p.tribunal);
+  const trabTrib=(!vg||vgTrab)&&ehTrabalho($("#ocasiao").value.trim()||PEDIDO_VAZIO)&&disp.some(p=>p.tribunal);
   const okTrib=p=>!trabTrib||!!p.tribunal||livreTrib(p);
   disp=disp.filter(okTrib);
   /* Gravata em todo look de trabalho (mesmo sem terno: vai junto para reunião de última hora) */
-  const trabGrav=!fem()&&(!vg||vgTrab)&&ehTrabalho($("#ocasiao").value.trim()||"dia de trabalho");
+  const trabGrav=!fem()&&(!vg||vgTrab)&&ehTrabalho($("#ocasiao").value.trim()||PEDIDO_VAZIO);
   /* Descanso das peças (fora do modo viagem): camisas 10 dias e gravatas 7 (contando o próprio dia); calças, bermudas, saias, vestidos, casacos e sapatos 4 dias;
      o look principal sugerido nos 2 dias anteriores também descansa (camisas, calças, bermudas, saias, vestidos, casacos e sapatos), mesmo sem registro de uso */
   const quandoBase=$("#quando").value||today();
@@ -249,7 +251,7 @@ async function montarLook(critica,opts){
     });
   }
   if(disp.length<3){st.classList.remove("hidden");st.textContent=fem()?"Cadastre pelo menos uma blusa e uma calça ou saia (ou um vestido) e um sapato na aba Peças.":"Cadastre pelo menos uma camisa, uma calça e um sapato na aba Peças.";return}
-  const ocasiao=$("#ocasiao").value.trim()||"dia de trabalho";const temp=$("#temp").value;const tempo=$("#chuva").value;
+  const ocasiao=$("#ocasiao").value.trim()||PEDIDO_VAZIO;const temp=$("#temp").value;const tempo=$("#chuva").value;
   const quando=$("#quando").value||today();const ondeO=ondeDoLook(ocasiao),local=ondeO.local;
   /* Reunião, sessão ou evento no dia: marcado pela pessoa (no lugar da agenda) */
   const evento=!!$("#evento").checked||(!vg&&FORMAL.test(ocasiao)&&ehTrabalho(ocasiao)&&!/expediente/i.test(ocasiao));
