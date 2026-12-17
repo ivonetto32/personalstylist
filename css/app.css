@@ -54,6 +54,7 @@ nav .lg{display:none}
   nav button[aria-selected="true"]{background:var(--navy);color:var(--on-navy)}
 }
 .notice{background:var(--leather-soft);border-left:3px solid var(--leather);padding:10px 12px;border-radius:4px;margin:12px 0;font-size:15px}
+.lembrete .lu-t{margin:0 0 4px;font-weight:700}.lembrete .lu-l{margin:0 0 4px;color:var(--muted);font-size:14px}.lembrete .lu-a{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.lembrete .lu-m{margin:6px 0 0;font-size:14px}.lembrete .lu-m:empty{display:none}
 .hidden{display:none!important}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
 label.btn{display:inline-flex;align-items:center}

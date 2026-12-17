@@ -21,7 +21,7 @@ renderPecas=manterFoco(renderPecas);renderViagem=manterFoco(renderViagem);
       state.pieces=pieces;state.looks=looks;
       if(!state.codSeed){state.codSeed=true;try{registrarCodigos(codigosConhecidos())}catch{}}
       state.perfil=perfil;aplicarModo();if(!state.perfilDirty)fillPerfil();state.perfilLoaded=true;
-      renderPecas();renderSalvos();renderViagem();renderBackupInfo();if(state.current)renderLook();
+      renderPecas();renderSalvos();renderViagem();renderBackupInfo();renderLembreteUso();if(state.current)renderLook();
       if(!state.boasVindas){state.boasVindas=true;if(!pieces.length&&!String(perfil.cidade||"").trim()){notice(BOAS_VINDAS);state.avisoBV=true}
         if(!pieces.length&&!perfil.modo){const d=$("#modoDlg");if(d&&!d.open)d.showModal()}}
       else if(state.avisoBV&&pieces.length){state.avisoBV=false;if($("#globalNotice").textContent===BOAS_VINDAS)notice("")}

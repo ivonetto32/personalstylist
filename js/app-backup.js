@@ -127,7 +127,7 @@ function docRestauravel(d){
     if(v.previsao!=null&&!strs(v.previsao))return null;
     textos(v,["destino","prog","temp","ida","bagagem","dicas","faltas","prevNota","criadoEm"],2000);v.dias=Math.min(60,Math.max(1,Math.round(Number(v.dias))||1));
     if(Array.isArray(v.plano))v.plano.forEach(x=>textos(x,["titulo","porque"]));return v}
-  if(v.kind==="sugestoes")return Array.isArray(v.lista)&&v.lista.every(x=>x&&typeof x.data==="string"&&listaCods(x.pecas)&&(x.principal==null||listaCods(x.principal)))?v:null;
+  if(v.kind==="sugestoes")return Array.isArray(v.lista)&&v.lista.every(x=>x&&typeof x.data==="string"&&listaCods(x.pecas)&&(x.principal==null||listaCods(x.principal))&&(x.alternativa==null||listaCods(x.alternativa)))?v:null;
   if(v.kind==="lacunas"){const okS=x=>x==null||typeof x==="string";
     if(!(Array.isArray(v.lista)&&v.lista.every(x=>x&&typeof x.data==="string"&&typeof x.texto==="string"&&okS(x.item)&&okS(x.cor)&&okS(x.tecido)&&okS(x.motivo))))return null;
     if(v.ignoradas!=null&&!(Array.isArray(v.ignoradas)&&v.ignoradas.every(x=>typeof x==="string")))return null;return v}
