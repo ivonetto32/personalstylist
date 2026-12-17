@@ -23,6 +23,10 @@ PWA sem servidor: instala no celular, funciona sem internet e guarda tudo **só 
 | `js/app-*.js` | O app, um arquivo por aba (`app-pecas`, `app-backup`, `app-look`, `app-viagem`, `app-salvos`, `app-config`, `app-estilo`); antes delas, `app-base` (modos, categorias, abas, tema), `app-trabalho` (regras do traje de trabalho e do terno) e `app-ia` (pedidos e respostas da IA comuns às abas); `app-inicio.js` vem por último e liga tudo |
 | `sw.js`, `js/registro-sw.js` | Service worker (cache versionado) |
 
+## Versão anterior: artifact Guarda-roupas
+
+O Personal Stylist veio do artifact Guarda-roupas, que roda dentro do Claude e continua em uso. O código do artifact fica num repositório privado à parte, [ivonetto32/guarda-roupas](https://github.com/ivonetto32/guarda-roupas), e não neste, que é público. O levantamento da limpeza do artifact está em `docs/estrutura-artifact-guarda-roupas.md`, e o teste que compara duas versões dele em `tests/artifact-comparativo.js`.
+
 ## Publicar uma versão nova
 
 1. Mude `VERSAO` em `sw.js` e `VERSAO_APP` em `js/registro-sw.js` (mesmo valor, por exemplo `2026.12.20-1`).
