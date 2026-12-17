@@ -210,6 +210,9 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     const r3=await montar(p,{outro:true});
     confere(!cods(r3.principal).includes(cam),"Montar outro: a recusada não volta",cods(r3.principal).join());
     const cimaP=c=>cods(c.principal).filter(x=>/^[CPB]/.test(x)).join();
+    /* Sem o histórico dos looks acima: as peças deles descansam e, conforme o dia da semana em que o teste roda,
+       o sábado cai dentro do descanso, sobra uma peça de cada grupo e não há o que trocar */
+    await limparHistorico(p);
     const rp=await montar(p,{pedido:"passeio no sábado"}),rp2=await montar(p,{outro:true});
     confere(cimaP(rp2)!==cimaP(rp),"Montar outro: troca a parte de cima ou a calça",cimaP(rp)+" vs "+cimaP(rp2));
     r2=await montar(p,{critica:"a C1 está na lavanderia"});
