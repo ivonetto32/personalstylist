@@ -176,6 +176,19 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cods(r.principal).includes("K2")&&cods(r.principal).includes("P2"),"reunião marcada: terno completo",cods(r.principal).join());
     confere(cods(r.principal).some(c=>["A1","A2"].includes(c)),"reunião: gravata no look");
     confere(r.agenda&&r.agenda.evento===true,"reunião marcada vai para o contexto");
+    /* "Sessão" e "reunião" de outra coisa não são trabalho nem dia de terno (desde 17/12/2026) */
+    const casos=await p.evaluate(()=>["sessão de cinema","Sessão de terapia","reunião de pais na escola","reuniao de condominio","reunião com amigos no bar",
+      "sessão","reunião","reunião no tribunal","sessão do pleno","reunião com cliente","trabalho, depois sessão de cinema"].map(t=>[t,ehTrabalho(t)]));
+    const esperado=[false,false,false,false,false,true,true,true,true,true,true];
+    confere(casos.every(([,v],i)=>v===esperado[i]),"sessão e reunião: só de trabalho quando não dizem que são de outra coisa",casos.filter(([,v],i)=>v!==esperado[i]).map(c=>c.join("=")).join("; "));
+    r=await montar(p,{pedido:"sessão de cinema"});
+    confere(!r.agenda&&!cods(r.principal).some(c=>["A1","A2"].includes(c))&&!(cods(r.principal).includes("K2")&&cods(r.principal).includes("P2")),"sessão de cinema: sem terno nem gravata",cods(r.principal).join());
+    r=await montar(p,{pedido:"reunião de pais na escola"});
+    confere(!r.agenda&&!cods(r.principal).some(c=>["A1","A2"].includes(c)),"reunião de pais na escola: sem terno nem gravata",cods(r.principal).join());
+    r=await montar(p,{pedido:"reunião no tribunal"});
+    confere(r.agenda&&r.agenda.evento===true&&cods(r.principal).includes("K2")&&cods(r.principal).includes("P2"),"reunião no tribunal: continua dia de terno",cods(r.principal).join());
+    await limparHistorico(p);
+    r=await montar(p,{pedido:"trabalho",evento:true});
     confere(/Amanh/.test(await p.evaluate(()=>{document.querySelector('.qchip[data-q="1"]').click();return document.querySelector("#eventoTxt").textContent})),"texto da opção muda com a data (Amanhã)");
     await p.click('.qchip[data-q="0"]');
 
