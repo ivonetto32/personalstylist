@@ -214,28 +214,6 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cods(r.principal).includes("S2")&&r.avisos.some(a=>/S2/.test(a)),"todos os sapatos de trabalho descansando: volta o mais parado, com aviso",cods(r.principal).join()+" — "+r.avisos.join(" | "));
     await limparHistorico(p);
 
-    /* Lembrete de uso (desde 17/12/2026): pergunta pelo look sugerido nos dias anteriores sem registro; um toque registra */
-    log.push("Lembrete de uso");
-    await limparHistorico(p);
-    await p.evaluate(async([d1,d2,d5])=>{await state.col.doc("sugestoes").set({kind:"sugestoes",lista:[
-      {data:d5,quando:d5,pecas:["C2"],principal:["K3","C2","P1","S1","A1"],ocasiao:"trabalho"},
-      {data:d2,quando:d2,pecas:["C1"],principal:["K1","C1","P1","S1","A1"],ocasiao:"trabalho"},
-      {data:d1,quando:d1,pecas:["C3"],principal:["K1","C3","P3","S2","A2"],alternativa:["K3","C2","P1","S1","A1"],ocasiao:"reunião de equipe"}]})},[hojeIso(-1),hojeIso(-2),hojeIso(-5)]);
-    await p.click('nav button[data-tab="look"]');
-    const textoLU=()=>p.textContent("#lembreteUso");
-    confere(await p.waitForFunction(()=>!document.querySelector("#lembreteUso").classList.contains("hidden")&&/C3/.test(document.querySelector("#lembreteUso").textContent),null,{timeout:5000}).then(()=>true,()=>false),"lembrete: pergunta pelo look sugerido para ontem",await textoLU());
-    confere(/Alternativa: .*C2/.test(await textoLU()),"lembrete: mostra a alternativa");
-    await p.click('#lembreteUso button:text-is("Usei a alternativa")');
-    const okAlt=await p.waitForFunction(d=>state.looks.some(l=>usosDe(l).includes(d)&&(l.pecas||[]).includes("C2")&&l.ocasiao==="reunião de equipe"),hojeIso(-1),{timeout:5000}).then(()=>true,()=>false);
-    confere(okAlt,"lembrete: Usei a alternativa registra o uso no dia certo, com a ocasião");
-    confere(/Registrado/.test(await textoLU()),"lembrete: confirma o registro",await textoLU());
-    confere(await p.waitForFunction(()=>/C1/.test(document.querySelector("#lembreteUso").textContent)&&!/C3/.test(document.querySelector("#lembreteUso").textContent),null,{timeout:6000}).then(()=>true,()=>false),"lembrete: depois pergunta pelo dia anterior",await textoLU());
-    await p.click('#lembreteUso button:text-is("Não usei")');
-    await p.waitForFunction(()=>!/C1/.test(document.querySelector("#lembreteUso").textContent),null,{timeout:5000}).catch(()=>{});
-    confere(await p.evaluate(d=>!state.looks.some(l=>usosDe(l).includes(d))&&state.sugestoes.lista.filter(s=>s.quando===d).every(s=>s.respondido),hojeIso(-2)),"lembrete: Não usei não registra nada e encerra a pergunta daquele dia");
-    confere(await p.waitForFunction(()=>document.querySelector("#lembreteUso").classList.contains("hidden"),null,{timeout:5000}).then(()=>true,()=>false),"lembrete: sugestão de 5 dias atrás não é perguntada",await textoLU());
-    await limparHistorico(p);await p.evaluate(()=>renderLembreteUso());
-
     /* Ajustar e Montar outro */
     log.push("Ajustar, Montar outro, descanso e rodízio");
     r=await montar(p,{pedido:"trabalho"});const antes=cods(r.principal);const cam=antes.find(c=>c[0]==="C");

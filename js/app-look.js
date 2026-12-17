@@ -573,7 +573,7 @@ Responda só com JSON neste formato:
       const novas=[...new Set([...res.principal.pecas,...res.alternativa.pecas])];
       /* 30 dias de sugestões (eram 7 até 17/12/2026): o rodízio obrigatório usa a data da última sugestão de cada peça nunca registrada */
       const lim30=today(-29);
-      const lista=[...((state.sugestoes&&state.sugestoes.lista)||[]).filter(s=>s.data>=lim30),{data:today(),quando:quandoBase,pecas:novas,principal:uniq(res.principal.pecas),alternativa:uniq(res.alternativa.pecas),ocasiao:String(ocasiao).slice(0,120)}].slice(-150);
+      const lista=[...((state.sugestoes&&state.sugestoes.lista)||[]).filter(s=>s.data>=lim30),{data:today(),quando:quandoBase,pecas:novas,principal:uniq(res.principal.pecas)}].slice(-150);
       state.sugestoes={kind:"sugestoes",lista};
       state.col.doc("sugestoes").set({kind:"sugestoes",lista}).catch(()=>{});
     }catch{}
@@ -764,50 +764,6 @@ function renderLook(){
 }
 /* Cada combinação guarda todas as datas de uso em "usos" (usadoEm = a mais recente, para compatibilidade) */
 function usosDe(l){const u=(Array.isArray(l.usos)?l.usos:[]).filter(d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d));if(typeof l.usadoEm==="string"&&!u.includes(l.usadoEm))u.push(l.usadoEm);return uniq(u).sort()}
-/* Lembrete de uso (desde 17/12/2026): pergunta pelo look sugerido para um dos 3 dias anteriores (ou para hoje, a partir das 18 h)
-   em que nada foi registrado. Um toque registra o uso, como o "Usei hoje", e o descanso e o rodízio passam a contar com ele.
-   Cada dia é perguntado uma vez só: a resposta fica marcada na própria lista de sugestões. */
-function lembreteUso(){
-  const lista=(state.sugestoes&&state.sugestoes.lista)||[];if(!lista.length||(state.viagem&&state.viagem.ativa))return null;
-  const usados=new Set(state.looks.flatMap(usosDe)),hoje=today(),desde=today(-3),tarde=new Date().getHours()>=18;
-  const cods=v=>(Array.isArray(v)?v:[]).filter(c=>typeof c==="string"&&byCode(c));
-  for(let i=lista.length-1;i>=0;i--){const s=lista[i];const d=s&&(s.quando||s.data);
-    if(typeof d!=="string"||d<desde||d>hoje||(d===hoje&&!tarde)||usados.has(d))continue;
-    if(lista.some(x=>x&&(x.quando||x.data)===d&&x.respondido))continue;
-    const pr=cods(s.principal);if(pr.length<2)continue;
-    const al=cods(s.alternativa);
-    return {d,pr,al:al.length>=2&&al.join()!==pr.join()?al:[],ocasiao:typeof s.ocasiao==="string"?s.ocasiao:""};
-  }
-  return null;
-}
-function renderLembreteUso(){
-  const box=$("#lembreteUso");if(!box)return;const lb=lembreteUso();box.textContent="";
-  /* A confirmação do registro fica à vista por 3 s, mesmo que a tela se redesenhe com a gravação */
-  const av=state.luAviso&&state.luAviso.ate>Date.now()?state.luAviso.txt:"";
-  if(av){const ok=document.createElement("p");ok.className="lu-m";ok.setAttribute("role","status");ok.textContent=av;box.append(ok)}
-  if(!lb){box.classList.toggle("hidden",!av);return}
-  const t=document.createElement("p");t.className="lu-t";const dia=lb.d===today(-1)?"ontem":nomeDia(lb.d);t.textContent="Você usou o look sugerido para "+dia+"?";
-  const desc=cs=>cs.map(c=>{const p=byCode(c);return c+" "+[p.nome,p.cor].filter(Boolean).join(" ")}).join(" · ");
-  const l1=document.createElement("p");l1.className="lu-l";l1.textContent=desc(lb.pr);box.append(t,l1);
-  if(lb.al.length){const l2=document.createElement("p");l2.className="lu-l";l2.textContent="Alternativa: "+desc(lb.al);box.append(l2)}
-  const acoes=document.createElement("div");acoes.className="lu-a";
-  const marcar=async()=>{const lista=((state.sugestoes&&state.sugestoes.lista)||[]).map(x=>x&&(x.quando||x.data)===lb.d?{...x,respondido:true}:x);
-    state.sugestoes={kind:"sugestoes",lista};await state.col.doc("sugestoes").set({kind:"sugestoes",lista})};
-  const msg=document.createElement("p");msg.className="lu-m";msg.setAttribute("role","status");
-  const usar=(cs,rot)=>{const b=document.createElement("button");b.type="button";b.className="btn sm";b.textContent=rot;
-    b.onclick=async()=>{acoes.querySelectorAll("button").forEach(x=>x.disabled=true);
-      const ok=await saveLook({pecas:cs,porque:"",ocasiao:lb.ocasiao},{usadoEm:lb.d},b,"Registrado");
-      if(!ok){acoes.querySelectorAll("button").forEach(x=>x.disabled=false);msg.textContent="Não foi possível registrar. Tente de novo.";return}
-      state.luAviso={txt:"Registrado: o rodízio já conta com o uso de "+dia+".",ate:Date.now()+3000};
-      try{await marcar()}catch{}
-      renderLembreteUso();setTimeout(renderLembreteUso,3100)};return b};
-  acoes.append(usar(lb.pr,"Usei este"));if(lb.al.length)acoes.append(usar(lb.al,"Usei a alternativa"));
-  const nao=document.createElement("button");nao.type="button";nao.className="btn ghost sm";nao.textContent="Não usei";
-  nao.onclick=async()=>{acoes.querySelectorAll("button").forEach(x=>x.disabled=true);
-    try{await marcar();renderLembreteUso()}catch{acoes.querySelectorAll("button").forEach(x=>x.disabled=false);msg.textContent="Não foi possível salvar a resposta. Tente de novo."}};
-  acoes.append(nao);box.append(acoes,msg);box.classList.remove("hidden");
-}
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&state.ready&&state.perfilLoaded)renderLembreteUso()});
 function lookKey(pecas){return "look_"+[...pecas].sort().join("-")}
 function mesclarLooks(a,b){
   if(!a)return b;const usos=uniq([...usosDe(a),...usosDe(b)]).sort().slice(-60);
@@ -818,7 +774,7 @@ async function saveLook(l,extra,btn,done){
   const key=lookKey(l.pecas);
   try{
     const ref=state.col.doc(key);const ex=await ref.get();const agora=new Date().toISOString();
-    const base=ex.exists?{...ex.data()}:{kind:"look",pecas:l.pecas,porque:l.porque,ocasiao:(typeof l.ocasiao==="string"?l.ocasiao:state.current?.ocasiao)||"",favorito:false,usadoEm:null,usos:[],criadoEm:agora};
+    const base=ex.exists?{...ex.data()}:{kind:"look",pecas:l.pecas,porque:l.porque,ocasiao:state.current?.ocasiao||"",favorito:false,usadoEm:null,usos:[],criadoEm:agora};
     const novo={...base,atualizadoEm:agora};if(!novo.criadoEm)novo.criadoEm=agora;
     if(extra.favorito)novo.favorito=true;
     if(extra.usadoEm){const usos=uniq([...usosDe(base),extra.usadoEm]).sort().slice(-60);novo.usos=usos;novo.usadoEm=usos[usos.length-1]}
