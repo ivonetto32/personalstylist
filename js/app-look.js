@@ -538,6 +538,27 @@ Responda só com JSON neste formato:
       if(!sub){avisos.push(sap.code+" é sapato social e não combina com "+baixo.code+" "+onde+", mas não há tênis ou sapato casual disponível.");return}
       res[k].pecas=ps.map(c=>c===sap.code?sub.code:c);diag.correcoes.push("sapato "+sap.code+">"+sub.code);
       avisos.push("Troquei "+sap.code+" por "+sub.code+" "+onde+": sapato social não combina com "+baixo.code+" ("+(baixo.cat==="B"?"bermuda":"calça casual")+").")});
+    /* Look principal ainda incompleto depois das tentativas (desde 17/12/2026; antes saía sem aviso quando o app não tinha tirado nada):
+       o app completa com a peça disponível de formalidade mais próxima à do look, parada há mais tempo, e avisa;
+       sem peça para completar, avisa o que falta */
+    const trocadas=new Set(diag.correcoes.filter(x=>x.startsWith("troca ")).map(x=>x.slice(6).split(">")[0]));
+    const soTiradas=uniq(ruins).filter(c=>!trocadas.has(c));
+    if(!lookCompleto(new Set(res.principal.pecas.map(c=>c[0])))){
+      const ps=res.principal.pecas,cats=new Set(ps.map(c=>c[0])),usados=new Set([...ps,...res.alternativa.pecas]);
+      const fs=ps.map(byCode).filter(p=>p&&["C","K","O","P","B","J","V","S"].includes(p.cat)).map(p=>Number(p.formalidade)||3);
+      const alvo=fs.length?fs.reduce((a,b)=>a+b,0)/fs.length:(ehTrab?4:3);
+      const escolhe=f=>disp.filter(q=>f(q)&&okSetUlt.has(q.code)&&!usados.has(q.code))
+        .sort((a,b)=>Math.abs((Number(a.formalidade)||3)-alvo)-Math.abs((Number(b.formalidade)||3)-alvo)||(visto[a.code]||"0000").localeCompare(visto[b.code]||"0000"))[0];
+      const faltas=[];
+      if(!cats.has("V")&&!["C","K","O"].some(k=>cats.has(k)))faltas.push(["parte de cima",q=>q.cat==="C"]);
+      if(!cats.has("V")&&!["P","B","J"].some(k=>cats.has(k)))faltas.push([fem()?"calça, saia ou bermuda":"calça ou bermuda",q=>["P","B","J"].includes(q.cat)&&!(q.cat==="P"&&q.terno&&!q.ternoSep&&!ps.includes(q.terno))]);
+      if(!cats.has("S"))faltas.push(["sapato",q=>q.cat==="S"&&!(!fem()&&ehSapatoSocial(q)&&ps.map(byCode).some(ehBaixoCasual))]);
+      const inc=[],sem=[];
+      faltas.forEach(([nome,f])=>{const q=escolhe(f);if(q){ps.push(q.code);usados.add(q.code);inc.push(q.code+" ("+nome+")");diag.correcoes.push("completa "+q.code)}else sem.push(nome)});
+      const tirei=soTiradas.length?"tirei "+soTiradas.join(", ")+", que não podia entrar, e ":"";
+      if(inc.length)avisos.push("O look veio incompleto: "+tirei+"incluí "+inc.join(" e ")+". Se não combinar, toque em Ajustar ou em Montar outro.");
+      if(sem.length)avisos.push("O look ficou sem "+sem.join(" e ")+(inc.length||!soTiradas.length?"":" (tirei "+soTiradas.join(", ")+", que não podia entrar)")+": não há peça disponível para completar. Confira as peças em descanso ou indisponíveis, ou toque em Montar outro.");
+    }
     if(!res.principal.pecas.length)throw{code:"vazio"};
     /* Repetição: diz qual peça repetiu, quando foi usada (ou sugerida) e por quê */
     voltas.forEach(({code,cat,dt,usada})=>{
@@ -549,9 +570,6 @@ Responda só com JSON neste formato:
     if(!res.alternativa.pecas.length)avisos.push("O assessor não mandou alternativa desta vez. Toque em Montar outro para uma nova sugestão.");
     else if(!altOk)avisos.push("A alternativa veio incompleta ou igual ao principal. Se quiser outra, toque em Montar outro.");
     if(!blzOk)avisos.push("Um dos looks veio sem blazer. Toque em Montar outro ou peça o blazer no ajuste.");
-    const trocadas=new Set(diag.correcoes.filter(x=>x.startsWith("troca ")).map(x=>x.slice(6).split(">")[0]));
-    const soTiradas=uniq(ruins).filter(c=>!trocadas.has(c));
-    if(soTiradas.length&&!lookCompleto(new Set(res.principal.pecas.map(c=>c[0]))))avisos.push("O look ficou incompleto: tirei "+soTiradas.join(", ")+", que não podia entrar. Toque em Montar outro.");
     state.current={...res,ocasiao,temp,previsao,prevErro,agenda,quando:quandoBase,local,localOrigem:ondeO.origem,notas:[],avisos};
     state.askAberto=false;state.lookVer="principal";state.feitos=new Set();
     /* Guarda a lacuna apontada na lista única (sem repetir item; itens marcados como "Já tenho" não voltam) para o Resumo do guarda-roupa */

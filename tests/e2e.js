@@ -351,6 +351,24 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     r=await montar(p,{pedido:"passeio com a C4"});envR=enviados[enviados.length-1];
     confere(noPedido(envR,"C4"),"rodízio: peça citada pelo código no pedido vai sempre");
     await limparHistorico(p);
+    /* Look incompleto depois das duas tentativas (desde 17/12/2026): o app completa e avisa; sem peça para completar, avisa o que falta */
+    log.push("Look incompleto");
+    let nEnv=enviados.length;
+    filaIA=[lookIA(["K1","C2","P3","A1"],["K3","C3","P1","S1","A2"]),lookIA(["K1","C2","P3","A1"],["K3","C3","P1","S1","A2"])];
+    r=await montar(p,{pedido:"trabalho"});
+    confere(enviados.length-nEnv===2,"incompleto: o app pede de novo uma vez");
+    confere(cods(r.principal).some(c=>["S1","S2"].includes(c))&&r.avisos.some(a=>/incompleto/.test(a)&&/sapato/.test(a)),"incompleto: sem sapato, o app inclui um sapato de trabalho e avisa",cods(r.principal).join()+" — "+r.avisos.join(" | "));
+    filaIA=[lookIA(["P4","S3"],["C8","P4","S3"]),lookIA(["P4","S3"],["C8","P4","S3"])];
+    r=await montar(p,{pedido:"passeio"});
+    confere(cods(r.principal).some(c=>/^[CKO]/.test(c))&&!cods(r.principal).includes("C8")&&r.avisos.some(a=>/incompleto/.test(a)&&/parte de cima/.test(a)),"incompleto: sem parte de cima, o app inclui uma (fora da alternativa) e avisa",cods(r.principal).join()+" — "+r.avisos.join(" | "));
+    await p.evaluate(async()=>{for(const c of ["S1","S2"]){const d=state.pieces.find(x=>x.code===c);await state.col.doc(d._id).set({...Object.fromEntries(Object.entries(d).filter(([k])=>k!=="_id")),indisponivel:true})}});
+    await p.waitForFunction(()=>state.pieces.filter(x=>["S1","S2"].includes(x.code)).every(x=>x.indisponivel));
+    filaIA=[lookIA(["K1","C2","P3","A1"],["K3","C3","P1","A2"]),lookIA(["K1","C2","P3","A1"],["K3","C3","P1","A2"])];
+    r=await montar(p,{pedido:"trabalho"});
+    confere(!cods(r.principal).some(c=>c[0]==="S")&&r.avisos.some(a=>/ficou sem sapato/.test(a)),"incompleto: sem sapato disponível, o app avisa o que falta",cods(r.principal).join()+" — "+r.avisos.join(" | "));
+    await p.evaluate(async()=>{for(const c of ["S1","S2"]){const d=state.pieces.find(x=>x.code===c);await state.col.doc(d._id).set({...Object.fromEntries(Object.entries(d).filter(([k])=>k!=="_id")),indisponivel:false})}});
+    await p.waitForFunction(()=>state.pieces.filter(x=>["S1","S2"].includes(x.code)).every(x=>!x.indisponivel));
+    await limparHistorico(p);
     /* formato errado → mensagem, ver resposta, e botão de regras */
     filaIA=["isto não é json","nem isto"];
     r=await montar(p,{pedido:"trabalho"});
