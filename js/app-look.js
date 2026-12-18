@@ -363,6 +363,14 @@ async function montarLook(critica,opts){
   /* Inventário enxuto (desde 04/12/2026): sem "lisa" e "todas", detalhe com limite e a marca de trabalho só quando ainda faz diferença */
   const ehTrab=ehTrabalho(ocasiao);
   const inv=disp.map(p=>invLineCurta(p,ehTrab&&!trabTrib)).join("\n");
+  /* Outras peças do guarda-roupa (desde 18/12/2026): as que ficaram fora deste look (descanso, rodízio, clima, ocasião, indisponíveis)
+     vão só como tipo e cor, sem código, para a IA não apontar como lacuna o que a pessoa já tem */
+  const noDisp=new Set(disp.map(p=>p.code));
+  const outras=uniq(state.pieces.filter(p=>!noDisp.has(p.code)&&p.cat!=="A"||(!noDisp.has(p.code)&&ehGravata(p))).map(p=>[p.nome,p.cor].map(x=>String(x||"").trim()).filter(Boolean).join(" ").toLowerCase()).filter(Boolean));
+  const outrasTxt=outras.length?`
+OUTRAS PEÇAS ${fem()?"DELA":"DELE"} (fora deste look por descanso, rodízio, clima, ocasião ou indisponibilidade; não use no look, mas considere antes de apontar uma lacuna: o que está aqui ele já tem):
+${outras.join("; ")}
+`:"";
   const regraTrib=trabTrib?`Todas as peças do inventário (fora cintos, relógios e óculos) foram marcadas por ele como adequadas ao trabalho, inclusive as de formalidade 3 (como calças chino): varie entre elas e não se limite às mais formais. No expediente comum, calça chino ou social com camisa social e blazer é a base; de vez em quando, sobretudo em dias frios ou em semanas com poucos eventos, o terno completo também pode entrar, para os ternos não ficarem parados (com terno completo, a gravata vai no look). Em sessão, reunião formal ou evento, o terno completo é obrigatório.
 `:ehTrab&&disp.some(p=>p.tribunal)?`Peças marcadas com "trabalho: sim" são as que o usuário considera adequadas para trabalhar. Quando a ocasião for no trabalho, use SOMENTE essas peças; nas demais ocasiões, use qualquer peça. Exceção: cintos, relógios e óculos não precisam de marcação e podem ser usados em qualquer ocasião. Todas as peças marcadas foram escolhidas por ele como adequadas ao trabalho, inclusive as de formalidade 3 (como calças chino): varie entre elas e não se limite às mais formais. No expediente comum, calça chino ou social com camisa social e blazer é a base; de vez em quando, sobretudo em dias frios ou em semanas com poucos eventos, o terno completo também pode entrar, para os ternos não ficarem parados (com terno completo, a gravata vai no look). Em sessão, reunião formal ou evento, o terno completo é obrigatório.
 `:"";
@@ -415,9 +423,9 @@ Peças há mais tempo sem aparecer em looks (prefira-as quando combinarem com a 
 
 INVENTÁRIO (código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs; estampa lisa e estação "todas" não aparecem)
 ${inv}
-
+${outrasTxt}
 ${regraBlazer}${regraGrav}${fem()?regraTribF:regraTrib}${regraTerno()}${regraTend()}
-${pf.tendencias?"Quando fizer sentido, incorpore as referências atuais de moda, mas só se combinarem com o estilo e o dress code dele: elegância e adequação vêm antes da tendência. Se usar alguma, mencione no porque.\n":""}${regrasLookTxt()}${lacTxt()}
+${regrasLookTxt()}${lacTxt()}
 ${comoUsarTxt()}
 ${hist}${crit}
 Responda só com JSON neste formato:

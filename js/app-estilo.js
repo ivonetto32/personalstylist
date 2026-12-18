@@ -1,24 +1,31 @@
 /* Aba Meu estilo: perfil, tendências e Analisar por foto */
 
 /* Perfil */
-const PF=["modo","sobre","cidade","dress","estilo","cores","caimento","acessorios","biotipo","paleta","tendencias","aprendizados"];
-/* Perfil pronto para gravar: cópia do atual, sem o _id da tela */
-function copiaPerfil(){const v={...(state.perfil||{}),kind:"perfil"};delete v._id;return v}
-function fillPerfil(){PF.forEach(k=>$("#pf-"+k).value=state.perfil[k]||"");$("#pf-modo").value=fem()?"feminino":"masculino";if(!state.current)mostrarOnde()}
+/* Meu estilo com quatro campos (desde 17/12/2026). Os campos antigos (dress code, estilo, acessórios, biotipo, cartela e tendências)
+   saíram da tela: o texto que alguém ainda tiver neles entra no fim do campo principal correspondente (juntaLegado), aparece na tela
+   e vai para o assessor; ao salvar, os campos antigos deixam de existir. O texto das tendências não vai mais para os looks. */
+const PF=["modo","sobre","cidade","cores","caimento","aprendizados"];
+const LEGADO=["dress","estilo","acessorios","biotipo","paleta","tendencias"];
+function juntaLegado(pf0){const pf={...(pf0||{})};const t=k=>typeof pf[k]==="string"?pf[k].trim():"";
+  const junta=(base,extras)=>[t(base),...extras.filter(([k])=>t(k)).map(([k,r])=>r+t(k))].filter(Boolean).join("\n");
+  pf.sobre=junta("sobre",[["dress","Trabalho: "],["estilo","Estilo: "],["acessorios","Acessórios: "]]);
+  pf.cores=junta("cores",[["paleta","Cartela: "]]);
+  pf.caimento=junta("caimento",[["biotipo","Biotipo: "]]);
+  LEGADO.forEach(k=>delete pf[k]);return pf}
+const temLegado=pf=>LEGADO.some(k=>pf&&typeof pf[k]==="string"&&pf[k].trim()&&k!=="tendencias");
+/* Perfil pronto para gravar: cópia do atual, sem o _id da tela e sem os campos antigos */
+function copiaPerfil(){const v={...juntaLegado(state.perfil),kind:"perfil"};delete v._id;return v}
+function fillPerfil(){const pf=juntaLegado(state.perfil);PF.forEach(k=>$("#pf-"+k).value=pf[k]||"");$("#pf-modo").value=fem()?"feminino":"masculino";
+  const lg=$("#pf-legado");if(lg){lg.textContent=temLegado(state.perfil)?"Juntei nestes campos o texto dos campos antigos (trabalho, estilo, acessórios, biotipo e cartela). Confira, apague o que sobrar e toque em Salvar estilo.":"";lg.classList.toggle("hidden",!lg.textContent)}
+  if(!state.current)mostrarOnde()}
 /* O formulário acompanha o perfil salvo (inclusive mudanças feitas em outro aparelho), exceto enquanto está sendo editado */
 PF.forEach(k=>$("#pf-"+k).addEventListener("input",()=>{state.perfilDirty=true}));
 /* Bloco de perfil usado em todos os pedidos à IA (look, mala e revisão da mala) */
-function perfilTxt(){const pf=state.perfil||{};return `PERFIL
-Sobre: ${pf.sobre||"-"}
-Dress code do trabalho: ${pf.dress||"-"}
-Estilo: ${pf.estilo||"-"}
+function perfilTxt(){const pf=juntaLegado(state.perfil);return `PERFIL
+Sobre a pessoa e o estilo (inclusive o traje do trabalho): ${pf.sobre||"-"}
 Cores e peças que prefere ou evita: ${pf.cores||"-"}
 Caimento: ${pf.caimento||"-"}
-Acessórios que prefere (metais, tamanho, estilo): ${pf.acessorios||"-"}
-Biotipo e caimentos que valorizam: ${pf.biotipo||"-"}
-Cartela de cores pessoal (perto do rosto, prefira as que favorecem e as neutras; evite as indicadas para evitar): ${pf.paleta||"-"}
-Observações aprendidas com críticas anteriores (respeite todas): ${pf.aprendizados||"-"}
-Referências atuais de moda (tendências da estação): ${pf.tendencias||"-"}`}
+Observações aprendidas com críticas anteriores (respeite todas): ${pf.aprendizados||"-"}`}
 $("#salvarPerfil").onclick=async()=>{
   if(!state.col)return;const v={kind:"perfil"};PF.forEach(k=>v[k]=$("#pf-"+k).value.trim());v.cidade=v.cidade.slice(0,60);
   if(!["masculino","feminino"].includes(v.modo))v.modo="masculino";
@@ -95,11 +102,11 @@ Responda só com JSON: {"pecas":[{"code":"C01","motivo":"..."}]}`;
     if(falhas)nota(falhas+" lote(s) de peças não puderam ser revistos; toque de novo mais tarde para completar.");
     if(dispensadas.size)nota("Peças em que você tocou em Discordo não foram marcadas: "+[...dispensadas].join(", ")+".");
     acoesRascunho(prev,st,async()=>{
-      const pf=copiaPerfil();if(tend)pf.tendencias=tend;
-      const rev={kind:"tendencia_rev",data:today(),estacao:estacaoAtual(),pecas:uniqP,dispensadas:[...dispensadas]};
-      await state.col.doc("perfil").set(pf);await state.col.doc("tendencia_rev").set(rev);
-      state.perfil=pf;state.tendRev=rev;state.perfilDirty=false;fillPerfil();renderPecas();
-      return "Tendências salvas."});
+      /* As referências ficam só na revisão (consulta), não no perfil: desde 17/12/2026 não vão para os looks */
+      const rev={kind:"tendencia_rev",data:today(),estacao:estacaoAtual(),pecas:uniqP,dispensadas:[...dispensadas],tendencias:tend};
+      await state.col.doc("tendencia_rev").set(rev);
+      state.tendRev=rev;renderPecas();
+      return "Revisão salva: as peças marcadas ficam com o selo fora da tendência."});
   }catch(e){if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta veio num formato que o app não conseguiu ler. Tente de novo.");else st.textContent=msgErroIA(e,"Não foi possível consultar a IA agora. Tente de novo.")}
   finally{renderIaInfo()}
 };
@@ -172,17 +179,16 @@ Responda só com um objeto JSON, sem texto antes ou depois: {"biotipo":"...","pa
     st.textContent="Rascunho pronto: confira, corrija se quiser e toque em Salvar.";
     const h=document.createElement("strong");h.textContent="Rascunho gerado pela IA — confira antes de salvar";prev.append(h);
     const campo=(id,rot,val)=>{const l=document.createElement("label");l.className="f";l.htmlFor=id;l.textContent=rot;const t=document.createElement("textarea");t.id=id;t.value=val;t.rows=5;prev.append(l,t);return t};
-    const tb=bio?campo("pf-corpo-bio-r","Biotipo e caimentos que valorizam",bio):null;
-    const tp=pal?campo("pf-corpo-pal-r","Cores que me favorecem",pal):null;
+    const tb=bio?campo("pf-corpo-bio-r","Para Caimento",bio):null;
+    const tp=pal?campo("pf-corpo-pal-r","Para Cores e peças que prefere ou evita",pal):null;
     const nota=t=>{const n=document.createElement("p");n.className="status";n.textContent=t;prev.append(n)};
     if(aviso)nota("Atenção: "+aviso);
-    nota("É uma estimativa. Ao salvar, o texto substitui o que estiver no campo correspondente de Meu corpo e minhas cores. As fotos já foram descartadas.");
+    nota("É uma estimativa. Ao salvar, o texto entra no fim de Caimento e de Cores e peças que prefere ou evita, onde você pode editar ou apagar. As fotos já foram descartadas.");
     acoesRascunho(prev,st,async()=>{
-      const pf=copiaPerfil();
-      if(tb)pf.biotipo=tb.value.trim().slice(0,4000);if(tp)pf.paleta=tp.value.trim().slice(0,4000);
-      await state.col.doc("perfil").set(pf);state.perfil=pf;
-      if(tb)$("#pf-biotipo").value=pf.biotipo;if(tp)$("#pf-paleta").value=pf.paleta;
-      return "Biotipo e cores salvos. O assessor passa a usar nos próximos looks."});
+      const pf=copiaPerfil();const soma=(a,b)=>[String(a||"").trim(),b].filter(Boolean).join("\n").slice(0,4000);
+      if(tb&&tb.value.trim())pf.caimento=soma(pf.caimento,tb.value.trim());if(tp&&tp.value.trim())pf.cores=soma(pf.cores,tp.value.trim());
+      await state.col.doc("perfil").set(pf);state.perfil=pf;state.perfilDirty=false;fillPerfil();
+      return "Caimento e cores salvos. O assessor passa a usar nos próximos looks."});
   }catch(e){if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta veio num formato que o app não conseguiu ler. Tente de novo.");else st.textContent=msgErroIA(e,"Não foi possível consultar a IA agora. Tente de novo.")}
   finally{imgs.length=0;renderIaInfo()}
 };

@@ -42,8 +42,8 @@ function aplicarModo(){const m=MODOS[fem()?"feminino":"masculino"];CATS=m.CATS;C
   if(fem()){delete TIPOS.C;delete TIPOS.S}else{TIPOS.C=TIPOS_MASC.C;TIPOS.S=TIPOS_MASC.S}
   const sel=$("#pd-cat");if(sel){const v=sel.value;sel.innerHTML="";Object.entries(CAT1).forEach(([k,t])=>{const o=document.createElement("option");o.value=k;o.textContent=t;sel.append(o)});if(v)sel.value=v}
   const lp=$("#pd-par-l");if(lp)lp.textContent=fem()?"Forma conjunto com":"Forma terno com";
-  const PH={masculino:{"pf-estilo":"Ex.: clássico, discreto","pf-cores":"Ex.: evito marrom com preto","pf-caimento":"Ex.: calça de corte reto, camisa slim","pf-acessorios":"Ex.: relógio de couro, cinto discreto"},
-    feminino:{"pf-estilo":"Ex.: clássico, romântico, minimalista, boho","pf-cores":"Ex.: tons terrosos e verde-oliva me favorecem; evito amarelo-claro","pf-caimento":"Ex.: cintura marcada, calça pantalona, decote V","pf-acessorios":"Ex.: dourado, peças delicadas no dia a dia, maxibrincos à noite; bolsas estruturadas"}}[fem()?"feminino":"masculino"];
+  const PH={masculino:{"pf-sobre":"Ex.: 50 anos, trabalho em escritório. No trabalho, social, com chino às sextas e terno em reuniões. No fim de semana, casual arrumado.","pf-cores":"Ex.: azuis, cinzas e vinho perto do rosto; bege e caqui só na calça; sapatos marrons e pretos.","pf-caimento":"Ex.: paletó cobrindo o quadril; calça reta de cintura média; nada justo na cintura."},
+    feminino:{"pf-sobre":"Ex.: 40 anos, trabalho em escritório. Estilo clássico e minimalista; no trabalho, alfaiataria; acessórios dourados e delicados, bolsas estruturadas.","pf-cores":"Ex.: tons terrosos e verde-oliva me favorecem; evito amarelo-claro perto do rosto.","pf-caimento":"Ex.: cintura marcada, calça pantalona, decote V."}}[fem()?"feminino":"masculino"];
   Object.entries(PH).forEach(([id,t])=>{const e=$("#"+id);if(e)e.placeholder=t});
   const sep=$("#pd-sep-l");if(sep&&fem())sep.classList.add("hidden");
   document.documentElement.dataset.modo=fem()?"feminino":"masculino"}

@@ -136,6 +136,15 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     const txt=await restaurarArquivos(p,[arquivo("guarda-roupas-backup-teste.json",backup())]);
     await p.waitForFunction(()=>state.pieces.length>=28);
     confere(await p.evaluate(()=>state.pieces.length)===28,"28 peças restauradas",txt);
+    /* Meu estilo com quatro campos (desde 17/12/2026): os campos antigos saíram da tela; o texto que havia neles vai para os principais */
+    await p.click('nav button[data-tab="perfil"]');
+    confere(await p.evaluate(()=>["#pf-dress","#pf-estilo","#pf-acessorios","#pf-biotipo","#pf-paleta","#pf-tendencias"].every(q=>!document.querySelector(q))&&["#pf-cidade","#pf-sobre","#pf-cores","#pf-caimento","#pf-aprendizados","#pf-corpo-btn","#pf-tend-btn"].every(q=>document.querySelector(q).offsetParent!==null)),"Meu estilo: só os quatro campos, a cidade e os dois botões da IA");
+    const sobreTela=await p.inputValue("#pf-sobre");
+    confere(/Pessoa fictícia de teste/.test(sobreTela)&&/Trabalho: social no trabalho/.test(sobreTela)&&/Estilo: clássico/.test(sobreTela)&&!(await p.isHidden("#pf-legado")),"Meu estilo: o texto dos campos antigos aparece no campo Sobre, com aviso",sobreTela);
+    confere(await p.evaluate(()=>/Trabalho: social no trabalho/.test(perfilTxt())&&!/Dress code/.test(perfilTxt())),"Meu estilo: o assessor recebe o texto antigo dentro de Sobre");
+    await p.click("#salvarPerfil");await p.waitForFunction(()=>state.perfil&&!("dress" in state.perfil)&&!("estilo" in state.perfil));
+    confere(await p.evaluate(()=>/Estilo: clássico/.test(state.perfil.sobre)&&!["dress","estilo","acessorios","biotipo","paleta","tendencias"].some(k=>k in state.perfil)),"Meu estilo: ao salvar, os campos antigos deixam de existir e nada se perde");
+    confere(await p.isHidden("#pf-legado"),"Meu estilo: depois de salvar, o aviso some");
     await p.click('nav button[data-tab="pecas"]');await p.waitForTimeout(500);
     const fotosOk=await p.evaluate(()=>[...document.querySelectorAll("#pecasGrid img")].filter(i=>i.complete&&i.naturalWidth>0).length);
     confere(fotosOk===28,"fotos restauradas aparecem (blob no IndexedDB)",String(fotosOk));
@@ -333,6 +342,9 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(env&&env.model&&!/sk-ant/.test(txtEnv),"IA: a chave não vai no corpo",env&&env.model);
     confere(!/peca_|foto_|data:image|blob:/.test(txtEnv),"IA: sem fotos nem ids internos no pedido do look");
     confere(/Pessoa fictícia|PERFIL/.test(txtEnv)&&/C1/.test(txtEnv),"IA: vão perfil e peças");
+    /* Lacunas (desde 18/12/2026): as peças fora deste look vão como tipo e cor, sem código, para a IA não sugerir o que ele já tem */
+    const outrasSeg=(txtEnv.split("OUTRAS PEÇAS")[1]||"").split("\\n\\n")[0];
+    confere(/camiseta lisa cinza/.test(outrasSeg)&&/tênis casual branca/.test(outrasSeg)&&!/\b[A-Z]\d{1,4}\b/.test(outrasSeg),"IA: as outras peças do guarda-roupa vão sem código, para as lacunas",outrasSeg.slice(0,200));
     /* Rodízio obrigatório (desde 17/12/2026): num tipo com 5 opções ou mais, só a metade parada há mais tempo vai ao pedido (no mínimo 4).
        Passeio: C1, C2, C3, C4, C5 e C8 (6 camisas) → ficam 4. Sai primeiro a usada (C1, há 12 dias, fora do descanso de 10),
        depois a sugerida mais recente (C4, há 5 dias; C5 foi sugerida há 6 e fica); nunca usadas nem sugeridas ficam */
@@ -511,7 +523,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(/revista\.exemplo/.test(prevTxt)&&!/javascript:/.test(prevTxt),"tendências: fontes mostradas (só https, como texto)");
     confere(await p.evaluate(()=>!state.tendRev&&!(state.perfil.tendencias)),"tendências: prévia não grava sozinha");
     await p.click("#pf-tend-prev .btn:not(.ghost)");await p.waitForFunction(()=>state.tendRev&&state.tendRev.pecas.length===1);
-    confere(await p.inputValue("#pf-tendencias")==="Alfaiataria leve e tons terrosos.","tendências: salvas com o toque");
+    confere(await p.evaluate(()=>state.tendRev.tendencias==="Alfaiataria leve e tons terrosos."&&!("tendencias" in state.perfil)&&!/Alfaiataria leve/.test(perfilTxt())),"tendências: a revisão é salva com o toque, e o texto não vai para os looks");
     /* Analisar por foto: fotos só na memória, sem metadados, rascunho editável, nada grava sem Salvar */
     await p.click("#pf-corpo-btn");await p.waitForFunction(()=>document.querySelector("#corpoDlg").open);
     await p.click("#corpo-analisar");
@@ -532,23 +544,23 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     const envC=enviados.slice(nC);const imgsC=envC.length?envC[0].messages[0].content.filter(b=>b.type==="image"):[];
     confere(envC.length===1&&imgsC.length===2&&imgsC.every(b=>b.source.media_type==="image/jpeg"),"biotipo: uma consulta com as duas fotos, regravadas em JPEG (sem metadados)",String(envC.length));
     confere(await p.evaluate(()=>!corpoFotos.inteiro&&!corpoFotos.rosto&&!document.querySelector("#corpoDlg").open),"biotipo: fotos descartadas depois do envio");
-    confere(await p.evaluate(async()=>{const s=await state.col.get();return !s.docs.some(d=>/corpo|rosto|biotipo/i.test(d.id))&&!state.perfil.biotipo&&!state.perfil.paleta}),"biotipo: rascunho não grava sozinho e nenhuma foto vai para o banco");
+    confere(await p.evaluate(async()=>{const s=await state.col.get();return !s.docs.some(d=>/corpo|rosto|biotipo/i.test(d.id))&&!/Evitar perto do rosto|paletó cobrindo/.test(state.perfil.cores+" "+state.perfil.caimento)}),"biotipo: rascunho não grava sozinho e nenhuma foto vai para o banco");
     confere(await p.evaluate(()=>!window.__xss2&&!document.querySelector('#pf-corpo-prev img')),"biotipo: resposta exibida como texto");
     confere(/Luz amarelada/.test(await p.textContent("#pf-corpo-prev")),"biotipo: mostra as limitações da análise");
     await p.fill("#pf-corpo-pal-r","Favorecem: azul-marinho; Neutros: cinza; Evitar perto do rosto: laranja");
-    await p.click("#pf-corpo-prev .btn:not(.ghost)");await p.waitForFunction(()=>state.perfil.paleta&&state.perfil.biotipo);
-    confere(await p.inputValue("#pf-paleta")==="Favorecem: azul-marinho; Neutros: cinza; Evitar perto do rosto: laranja"&&/paletó cobrindo/.test(await p.inputValue("#pf-biotipo")),"biotipo: salvo com o toque, com a correção feita no rascunho");
-    confere(await p.evaluate(()=>state.perfil.tendencias==="Alfaiataria leve e tons terrosos."),"biotipo: salvar não apaga o resto do perfil");
+    await p.click("#pf-corpo-prev .btn:not(.ghost)");await p.waitForFunction(()=>/Evitar perto do rosto: laranja/.test(state.perfil.cores||"")&&/paletó cobrindo/.test(state.perfil.caimento||""));
+    confere(/Favorecem: azul-marinho; Neutros: cinza; Evitar perto do rosto: laranja$/.test(await p.inputValue("#pf-cores"))&&/paletó cobrindo/.test(await p.inputValue("#pf-caimento")),"biotipo: salvo com o toque no fim de Cores e de Caimento, com a correção feita no rascunho");
+    confere(await p.evaluate(()=>/Pessoa fictícia de teste/.test(state.perfil.sobre)&&state.tendRev&&state.tendRev.pecas.length===1),"biotipo: salvar não apaga o resto do perfil");
     filaIA=[lookIA(["C5","B1","S3"],["C8","P4","S3"])];const nL=enviados.length;
     r=await montar(p,{pedido:"passeio"});
-    confere(enviados.slice(nL).some(c=>/Cartela de cores pessoal[^\n]*azul-marinho/.test(JSON.stringify(c.messages))&&/Biotipo e caimentos[^\n]*Retângulo/.test(JSON.stringify(c.messages))),"biotipo: biotipo e cores vão no pedido do look");
+    confere(enviados.slice(nL).some(c=>/Cores e peças que prefere ou evita[^\n]*azul-marinho/.test(JSON.stringify(c.messages))&&/Caimento: [^\n]*Retângulo/.test(JSON.stringify(c.messages))),"biotipo: biotipo e cores vão no pedido do look (em Caimento e em Cores)");
     /* recusa da IA (foto sem pessoa adulta): avisa e não grava */
     await p.click('nav button[data-tab="perfil"]');
     await p.click("#pf-corpo-btn");await p.setInputFiles("#corpo-rosto",[{name:"r.png",mimeType:"image/png",buffer:png([10,10,10],200,200)}]);
     await p.waitForFunction(()=>corpoFotos.rosto);await p.check("#corpo-consente");
     filaIA=[{erro:"a foto não mostra uma pessoa."}];await p.click("#corpo-analisar");
     await p.waitForFunction(()=>/não fez a análise/.test(document.querySelector("#pf-corpo-st").textContent),null,{timeout:20000});
-    confere(await p.evaluate(()=>/^Favorecem: azul-marinho;/.test(state.perfil.paleta)),"biotipo: recusa da IA avisa e mantém o que estava salvo");
+    confere(await p.evaluate(()=>/Favorecem: azul-marinho;/.test(state.perfil.cores)),"biotipo: recusa da IA avisa e mantém o que estava salvo");
     /* apagar chave */
     await p.click("#cfgBtn");await p.click("#cfg-key-apagar");await p.waitForTimeout(200);
     confere(!(await p.evaluate(()=>IA.ativa())),"Apagar chave desliga a IA");
