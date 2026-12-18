@@ -165,6 +165,67 @@ function dataDoTexto(t){
 }
 /* Peças e tipos recusados no pedido: saem do inventário; um tipo só sai da categoria se houver outra opção nela */
 function pecaEhTipo(p,t){const k=semAcento(t).trim();if(k.length<3)return false;return semAcento([p.nome,p.tecido,p.estampa,p.cor].join(" ")).includes(k)}
+/* Ajuste (desde 18/12/2026): grupos de peça que a crítica cita, para o app manter o resto do look como estava.
+   Antes, a IA podia trocar o look inteiro num pedido como "não gosto de sapato preto com bermuda clara". */
+const GRUPOS_AJ=[["cima",/\b(camisa|camiseta|polo|regata|blusa|top|cropped|body|bata|parte de cima)/],
+  ["baixo",/\b(calcas?\b|bermuda|short|saia|jeans|legging|parte de baixo|terno)/],
+  ["vestido",/\b(vestido|macacao|macaquinho)/],
+  ["casaco",/\b(blazer|paleto|casaco|malha|jaqueta|sueter|cardigan|sobretudo|colete|terno)/],
+  ["sapato",/\b(sapato|calcado|tenis|mocassim|bota|chinelo|sandalia|sapatilha|scarpin|salto|rasteira|loafer|alpargata)/]];
+const grupoAj=p=>!p?null:p.cat==="C"?"cima":["P","B","J"].includes(p.cat)?"baixo":p.cat==="V"?"vestido":p.cat==="K"?"casaco":p.cat==="S"?"sapato":null;
+const RE_NAO_GOSTA=/nao gost|nao curt|nao combina|nao fica|nao quero|nada de|evit|odeio|detesto|nunca|\bsem\b/;
+/* Grupos citados pelo nome ou pelo código; null quando a crítica pede outro look ou não cita nenhum grupo (aí a IA decide).
+   Em "não gosto de X com Y", Y é só o contexto: troca X e Y fica. */
+function gruposDaCritica(t){
+  const s=semAcento(t);
+  if(/\b(tudo|look (todo|inteiro|novo|diferente)|outro look|refaz|recomeca|nada a ver|as duas|os dois|ambos|ambas)\b/.test(s))return null;
+  const de=(txt,orig)=>{const g=new Set();GRUPOS_AJ.forEach(([k,re])=>{if(re.test(txt))g.add(k)});
+    codigosNoTexto(orig).forEach(c=>{const k=grupoAj(byCode(c));if(k)g.add(k)});return g};
+  let g=de(s,t);const i=s.search(/\bcom\b/);
+  if(i>0&&RE_NAO_GOSTA.test(s.slice(0,i))){const antes=de(s.slice(0,i),String(t).slice(0,i));if(antes.size)g=antes}
+  return g.size?g:null;
+}
+/* Cor recusada junto com o tipo da peça ("não gosto de sapato preto", "sem camisa branca"): vale para o pedido todo */
+const CORES_AJ=["preto","branco","marrom","bege","cinza","azul","marinho","vermelho","verde","amarelo","rosa","roxo","lilas","laranja","vinho","bordo","caramelo","caqui","nude","dourado","prateado","creme","grafite","chumbo","mostarda","terracota","coral","salmao","turquesa","oliva","off-white"];
+const reCorAj=c=>new RegExp("\\b"+(/[oa]$/.test(c)?c.slice(0,-1)+"(o|a|os|as)":c+"(s|es)?")+"\\b");
+const corDaPalavra=w=>CORES_AJ.find(c=>reCorAj(c).test(w))||"";
+function coresDaCritica(t){
+  const s=semAcento(t),out=[],re=new RegExp(RE_NAO_GOSTA.source,"g");let m;
+  while((m=re.exec(s))){
+    const trecho=s.slice(m.index+m[0].length).split(/[,.;!?]|\b(?:com|mas|prefiro|quero|coloca|poe|pode ser|melhor)\b/)[0];
+    const pal=trecho.split(/[^a-z0-9-]+/).filter(Boolean);
+    pal.forEach((w,i)=>{const g=(GRUPOS_AJ.find(([,r])=>r.test(w))||[])[0];if(!g)return;
+      const cor=pal.slice(i+1,i+4).filter(x=>!/^(de|da|do|cor)$/.test(x)).slice(0,1).map(corDaPalavra)[0];
+      if(cor&&!out.some(x=>x.g===g&&x.cor===cor))out.push({g,cor})});
+  }
+  return out;
+}
+const pecaTemCor=(p,cor)=>reCorAj(cor).test(semAcento(p.cor));
+function aplicarCores(lista,cores,avisos,reserva){
+  let out=lista;
+  cores.forEach(({g,cor})=>{const tem=p=>grupoAj(p)===g&&pecaTemCor(p,cor);
+    if(!out.some(tem))return;
+    if(!out.some(p=>grupoAj(p)===g&&!tem(p))&&reserva){const ja=new Set(out.map(p=>p.code));
+      out=[...out,...reserva.filter(p=>grupoAj(p)===g&&!tem(p)&&!ja.has(p.code)).slice(0,3)]}
+    if(out.some(p=>grupoAj(p)===g&&!tem(p)))out=out.filter(p=>!tem(p));
+    else if(avisos)avisos.push("Pediste para evitar "+NOME_GRUPO_AJ[g]+" "+cor+", mas não sobrou outra opção disponível.")});
+  return out;
+}
+const NOME_GRUPO_AJ={cima:"parte de cima",baixo:"parte de baixo",vestido:"vestido",casaco:"casaco",sapato:"sapato"};
+/* Depois do ajuste: os grupos que a crítica não citou voltam a ser os do look anterior (se as peças ainda podem entrar).
+   O casaco pode entrar ou sair (frio, calor, blazer do trabalho); só não é trocado por outro. */
+function manterNaoCitadas(novo,ant,alvo,ok){
+  const gk=c=>grupoAj(byCode(c)),de=(l,k)=>l.filter(c=>gk(c)===k),temV=l=>l.some(c=>gk(c)==="vestido");
+  const corpo=["cima","baixo","vestido"],voltou=[];let out=[...novo];
+  const volta=ks=>{const a=ant.filter(c=>ks.includes(gk(c)));if(!a.every(ok))return;
+    const n=out.filter(c=>ks.includes(gk(c)));if(n.slice().sort().join()===a.slice().sort().join())return;
+    out=[...out.filter(c=>!ks.includes(gk(c))),...a];voltou.push(...a)};
+  if(temV(ant)!==temV(out)){if(!corpo.some(k=>alvo.has(k)))volta(corpo)}
+  else corpo.forEach(k=>{if(!alvo.has(k))volta([k])});
+  if(!alvo.has("sapato")&&de(ant,"sapato").length)volta(["sapato"]);
+  if(!alvo.has("casaco")&&de(ant,"casaco").length&&de(out,"casaco").length)volta(["casaco"]);
+  return {pecas:uniq(out),voltou};
+}
 function aplicarRecusas(lista,rec,tipos,avisos){
   let out=lista.filter(p=>!rec.has(p.code));
   tipos.forEach(t=>{
@@ -324,6 +385,13 @@ async function montarLook(critica,opts){
   const semTipoGrav=t=>!(trabGrav&&/gravata/i.test(t));
   const recusadas=new Set(Array.isArray(ped.recusadas)?ped.recusadas:[]),tiposRec=(Array.isArray(ped.tipos)?ped.tipos:[]).filter(semTipoGrav);
   disp=aplicarRecusas(disp,recusadas,tiposRec,avisos);
+  /* Cores recusadas por tipo de peça ("não gosto de sapato preto"): desta crítica e das anteriores do mesmo pedido */
+  const coresNow=critica?coresDaCritica(critica):[];
+  const coresRec=[...(Array.isArray(ped.cores)?ped.cores:[]),...coresNow].filter((x,i,a)=>x&&GRUPOS_AJ.some(([k])=>k===x.g)&&CORES_AJ.includes(x.cor)&&a.findIndex(y=>y.g===x.g&&y.cor===x.cor)===i);
+  /* Ajuste: vale para o look que ele está vendo (até 18/12/2026, a tela voltava sempre para o principal) */
+  const ajuste=!!(critica&&!novo&&lookAnterior&&lookAnterior.principal);
+  const lookAlvo=ajuste&&state.lookVer==="alternativa"&&((lookAnterior.alternativa||{}).pecas||[]).length?"alternativa":"principal";
+  const gruposAlvo=ajuste?gruposDaCritica(critica):null;
   /* Rodízio obrigatório (fora do modo viagem, desde 17/12/2026): em cada grupo com 5 opções ou mais, só vai ao pedido a metade
      há mais tempo sem aparecer (no mínimo 4, para a IA ainda ter como combinar cores), com IA ou por regras. Vale o último uso registrado; a peça nunca registrada vale pela
      última vez em que foi sugerida no look principal, para o rodízio andar mesmo sem "Usei hoje". Ficam sempre: as peças do look
@@ -348,6 +416,9 @@ async function montarLook(critica,opts){
     });
     if(sai.size){disp=disp.filter(p=>!sai.has(p.code));foraRodizio=sai.size}
   }
+  /* Cores recusadas: se todas as opções que sobraram do grupo têm a cor, voltam as de outra cor que estavam fora por descanso ou rodízio */
+  if(coresRec.length){const base=state.pieces.filter(p=>(vg?(vg.pecas||[]).includes(p.code):!p.indisponivel)&&!foraHoje.includes(p.code)&&okTrib(p));
+    disp=aplicarCores(disp,coresRec,avisos,aplicarRecusas(base,recusadas,tiposRec,null))}
   const lim=today(-13);
   /* Só os códigos que ainda podem entrar: código fora do inventário no pedido leva a IA a copiá-lo (desde 04/12/2026) */
   const noInv=new Set(disp.map(p=>p.code));
@@ -396,15 +467,16 @@ Monte dois looks NOVOS, diferentes dos anteriores, seguindo esse pedido. `:`
 LOOK ANTERIOR
 Principal: ${prev.principal.pecas.filter(c=>noInv.has(c)).join(", ")||"-"}
 Alternativa: ${prev.alternativa.pecas.filter(c=>noInv.has(c)).join(", ")||"-"}
+Ele está vendo o look ${lookAlvo==="alternativa"?"ALTERNATIVO":"PRINCIPAL"}: a crítica é sobre esse look.
 CRÍTICA DO USUÁRIO: ${critica}
-Isto é um AJUSTE, não um look novo: parta dos looks anteriores, mantenha todas as peças que a crítica não mencionou e troque ou acrescente só o que ela pedir. Só monte um look diferente se a crítica pedir isso explicitamente. `)+`Se a crítica disser que uma peça está indisponível por agora (lavanderia, suja, sem passar, emprestada, molhada), apenas troque essa peça por outra equivalente do inventário, liste o código dela em "indisponiveis" e NÃO registre isso em "correcoes" nem em "aprendizado": é uma situação temporária, não uma característica da peça. Se ela corrigir um dado de uma peça (cor, formalidade, estação) ou revelar uma característica dela (ex.: esquenta muito, está justa), registre em "correcoes". Se revelar um gosto, uma regra ou uma preferência dele que pode valer em outros looks (ex.: "não gosto de X com Y", "prefiro…", "nunca…", "muito formal para…", "essa cor não combina com…"), resuma em "aprendizado" numa frase curta e geral, sem códigos de peça quando der; só deixe vazio se a crítica tratar apenas deste look (ex.: "troca a C39") ou se o perfil já disser isso.
+Isto é um AJUSTE, não um look novo: parta dos looks anteriores, mantenha todas as peças que a crítica não mencionou e troque ou acrescente só o que ela pedir. No outro look, troque só se a mesma crítica valer para ele (ex.: a mesma combinação que ele não gosta). Em "não gosto de X com Y", troque X e mantenha Y; Y não vai em "recusadas" nem em "tipos_recusados". Se a crítica recusar uma cor (ex.: "sapato preto"), a peça nova não pode ter essa cor. Só monte um look diferente se a crítica pedir isso explicitamente. `)+`Se a crítica disser que uma peça está indisponível por agora (lavanderia, suja, sem passar, emprestada, molhada), apenas troque essa peça por outra equivalente do inventário, liste o código dela em "indisponiveis" e NÃO registre isso em "correcoes" nem em "aprendizado": é uma situação temporária, não uma característica da peça. Se ela corrigir um dado de uma peça (cor, formalidade, estação) ou revelar uma característica dela (ex.: esquenta muito, está justa), registre em "correcoes". Se revelar um gosto, uma regra ou uma preferência dele que pode valer em outros looks (ex.: "não gosto de X com Y", "prefiro…", "nunca…", "muito formal para…", "essa cor não combina com…"), resuma em "aprendizado" numa frase curta e geral, sem códigos de peça quando der; só deixe vazio se a crítica tratar apenas deste look (ex.: "troca a C39") ou se o perfil já disser isso.
 `:"";
-  const hist=(ped.criticas||[]).length||recusadas.size||tiposRec.length?`
+  const hist=(ped.criticas||[]).length||recusadas.size||tiposRec.length||coresRec.length?`
 PEDIDOS ANTERIORES DELE PARA ESTE LOOK (todos continuam valendo; se conflitarem, vale o mais recente)
 ${(ped.criticas||[]).map((c,i)=>(i+1)+". "+c).join("\n")||"-"}
 Peças que ele recusou (já retiradas do inventário; nunca use): ${[...recusadas].join(", ")||"nenhuma"}
 Tipos de peça que ele recusou (nunca use peças desse tipo): ${tiposRec.join(", ")||"nenhum"}
-`:"";
+${coresRec.length?"Cores que ele recusou neste pedido (peças assim já saíram do inventário): "+coresRec.map(x=>NOME_GRUPO_AJ[x.g]+" "+x.cor).join(", ")+"\n":""}`:"";
   const prompt=`Você é o assessor de moda pessoal de um homem. Monte DOIS looks completos usando SOMENTE as peças do inventário abaixo, citadas pelo código: o principal e uma alternativa. A alternativa é obrigatória e deve ser outra combinação para a mesma ocasião (troque pelo menos a parte de cima ou a calça); só repita peças do principal quando não houver outra opção no inventário.
 
 ${perfilTxt()}
@@ -505,6 +577,11 @@ Responda só com JSON neste formato:
       extra=fem()?"\n\nATENÇÃO: o look principal veio incompleto. Ele precisa de vestido (ou macacão), ou de parte de cima com calça, saia, short ou bermuda, e de sapato.":"\n\nATENÇÃO: o look principal veio incompleto. Ele precisa de parte de cima (camisa, camiseta ou casaco), calça ou bermuda e sapato."
         +(ruins.length?`\n\nATENÇÃO: a resposta anterior usou peças que não podem entrar (${uniq(ruins).join(", ")}): recusadas por ele, indisponíveis, em descanso ou fora do inventário. Refaça usando só o inventário acima, sem elas.`:"");
     }
+    /* Ajuste que cita só alguns tipos de peça: o resto de cada look volta a ser o de antes (desde 18/12/2026) */
+    if(ajuste&&gruposAlvo)["principal","alternativa"].forEach(k=>{
+      const ant=((lookAnterior[k]||{}).pecas||[]).filter(c=>byCode(c));if(!ant.length||!res[k].pecas.length)return;
+      const m=manterNaoCitadas(res[k].pecas,ant,gruposAlvo,c=>okSetUlt.has(c));
+      if(m.voltou.length){res[k].pecas=m.pecas;diag.correcoes.push("mantem "+k+" "+m.voltou.join(","))}});
     altOk=altValida(res);
     /* Blazer que faltou no trabalho: o app inclui um (o paletó da calça de terno do look, o blazer do outro look ou o mais parado), com aviso */
     if(exigeBlz){
@@ -579,7 +656,7 @@ Responda só com JSON neste formato:
     else if(!altOk)avisos.push("A alternativa veio incompleta ou igual ao principal. Se quiser outra, toque em Montar outro.");
     if(!blzOk)avisos.push("Um dos looks veio sem blazer. Toque em Montar outro ou peça o blazer no ajuste.");
     state.current={...res,ocasiao,temp,previsao,prevErro,agenda,quando:quandoBase,local,localOrigem:ondeO.origem,notas:[],avisos};
-    state.askAberto=false;state.lookVer="principal";state.feitos=new Set();
+    state.askAberto=false;state.lookVer=ajuste?lookAlvo:"principal";state.feitos=new Set();
     /* Guarda a lacuna apontada na lista única (sem repetir item; itens marcados como "Já tenho" não voltam) para o Resumo do guarda-roupa */
     const lc=res.lacuna;
     if(lc&&lc.item){const ch=chaveLac(lc.item),L=state.lacunas||{},ant=Array.isArray(L.lista)?L.lista:[],ign=Array.isArray(L.ignoradas)?L.ignoradas:[];
@@ -594,6 +671,7 @@ Responda só com JSON neste formato:
       ped.criticas=[...(ped.criticas||[]),critica.slice(0,500)].slice(-15);
       ped.recusadas=uniq([...(ped.recusadas||[]),...recNow]).slice(-40);
       ped.tipos=uniq([...(ped.tipos||[]),...tiposNow]).slice(-15);
+      ped.cores=coresRec.slice(-10);
       const {_id:_x,...pd}=ped;state.col.doc("pedido").set({...pd,kind:"pedido",atualizadoEm:new Date().toISOString()}).catch(()=>{});
       if(recNow.length||tiposNow.length)state.current.notas.push("Não volta neste pedido: "+[...recNow,...tiposNow].join(", "));
     }

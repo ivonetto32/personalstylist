@@ -203,7 +203,7 @@ const Regras=(()=>{
   }
   /* Lê o pedido de ajuste: códigos citados, peças indisponíveis, tipos recusados, formalidade e gosto */
   const PALAVRA_IND=/lavanderia|suj[ao]|sem passar|emprestad|molhad|indispon|lavando|costureira|conserto|amassad/;
-  const TIPOS_CAT=[["C",/camisa|camiseta|polo|regata/],["PB",/calca|bermuda/],["S",/sapato|tenis|mocassim|bota|chinelo/],["K",/blazer|paleto|casaco|malha|jaqueta|sueter|cardigan|sobretudo/],["G",/gravata/],["T",/cinto/],["R",/relogio/],["O",/oculos/]];
+  const TIPOS_CAT=[["C",/camisa|camiseta|polo|regata|blusa/],["PB",/\bcalcas?\b|bermuda|short|saia/],["S",/sapato|calcado|tenis|mocassim|bota|chinelo|sandalia|sapatilha/],["K",/blazer|paleto|casaco|malha|jaqueta|sueter|cardigan|sobretudo/],["G",/gravata/],["T",/cinto/],["R",/relogio/],["O",/oculos/]];
   const PARADAS=new Set("a o as os um uma de da do das dos que e com para pra no na nos nas mais muito menos esse essa este esta isso hoje".split(" "));
   function lerCritica(critica,anterior){
     const t=String(critica||""),s=semAcento(t),out={recusadas:[],indisponiveis:[],tipos:[],delta:0,aprendizado:"",trocar:new Set()};
@@ -219,7 +219,10 @@ const Regras=(()=>{
     if(/mais formal|muito casual|informal demais|casual demais|mais arrumad|mais elegante/.test(s))out.delta=1;
     if(/menos formal|mais casual|muito formal|formal demais|mais despojad|mais leve|mais simples/.test(s))out.delta=-1;
     /* "troca a camisa", "outra calça", "não gostei do sapato": troca a peça daquele tipo no look atual */
-    if(/troc|outr[ao]|mud|nao gost|nao curt|tira|tirar|sem /.test(s))TIPOS_CAT.forEach(([k,r])=>{if(r.test(s))out.trocar.add(k)});
+    /* Em "não gosto de X com Y", só X é trocado: Y é o contexto ("calçado" não é "calça", desde 18/12/2026) */
+    const iCom=s.search(/\bcom\b/),antesCom=iCom>0?s.slice(0,iCom):"";
+    const sTroca=antesCom&&/nao gost|nao curt|nao combina|odeio|detesto/.test(antesCom)&&TIPOS_CAT.some(([,r])=>r.test(antesCom))?antesCom:s;
+    if(/troc|outr[ao]|mud|nao gost|nao curt|tira|tirar|sem /.test(s))TIPOS_CAT.forEach(([k,r])=>{if(r.test(sTroca))out.trocar.add(k)});
     /* "sem jeans", "nada de camiseta", "não quero moletom": tipo recusado */
     const re=/(?:\bsem|nada de|nao quero|evit[ae]r?|nunca)\s+([a-zà-ÿ-]{3,20})(?:\s+([a-zà-ÿ-]{3,20}))?/g;let m;
     while((m=re.exec(s))){let w=m[1];if(PARADAS.has(w)&&m[2])w=m[2];if(PARADAS.has(w)||/^(blazer|paleto|gravata)$/.test(w))continue;out.tipos.push(w)}
@@ -227,7 +230,7 @@ const Regras=(()=>{
     if(/nao gosto|prefiro|nunca|sempre|odeio|detesto|nao combina/.test(s)&&!out.recusadas.length)out.aprendizado=t.replace(/\s+/g," ").trim().slice(0,200);
     if(anterior&&out.trocar.size&&!ind){
       const doLook=[...((anterior.principal||{}).pecas||[]),...((anterior.alternativa||{}).pecas||[])];
-      doLook.forEach(c=>{const p=H.byCode(c);if(!p)return;const k=p.cat==="C"?"C":p.cat==="P"||p.cat==="B"?"PB":p.cat==="S"?"S":p.cat==="K"?"K":
+      doLook.forEach(c=>{const p=H.byCode(c);if(!p)return;const k=p.cat==="C"?"C":["P","B","J"].includes(p.cat)?"PB":p.cat==="S"?"S":p.cat==="K"?"K":
         H.ehGravata(p)?"G":H.subOf(p)==="Cintos"?"T":H.subOf(p)==="Relógios"?"R":H.subOf(p)==="Óculos"?"O":"";
         if(out.trocar.has(k)&&!(k==="G"&&/sem gravata/.test(s)))out.recusadas.push(c)});
     }

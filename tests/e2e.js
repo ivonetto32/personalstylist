@@ -443,6 +443,28 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(await p.evaluate(()=>Number(byCode("C3").formalidade)!==2)&&!/Atualizar a ficha/.test(await p.textContent("#lookOut")),"correção da ficha: Não descarta sem gravar");
     await p.evaluate(async c=>{await savePeca(byCode("C3"),{cor:c})},corC3);await p.waitForFunction(c=>byCode("C3").cor===c,corC3);
     await limparHistorico(p);
+    /* Ajuste que cita só um tipo de peça (desde 18/12/2026): o resto do look fica, a cor recusada sai e vale o look que ele está vendo */
+    log.push("Ajuste só do que foi citado");
+    const gc=await p.evaluate(()=>[gruposDaCritica("não gosto de calçado preto com bermuda clara"),gruposDaCritica("troca a camisa e o sapato"),gruposDaCritica("monta outro look"),gruposDaCritica("mais formal")].map(g=>g?[...g].sort().join():null));
+    confere(JSON.stringify(gc)===JSON.stringify(["sapato","cima,sapato",null,null]),"ajuste: grupos citados (em “X com Y”, só X)",JSON.stringify(gc));
+    const cc=await p.evaluate(()=>[coresDaCritica("não gosto de calçado preto com bermuda clara"),coresDaCritica("não gosto de sapato preto, prefiro camisa branca"),coresDaCritica("troca o sapato preto"),coresDaCritica("não gosto de sapato marrom com calça caqui")].map(x=>x.map(y=>y.g+" "+y.cor).join()));
+    confere(JSON.stringify(cc)===JSON.stringify(["sapato preto","sapato preto","","sapato marrom"]),"ajuste: cor recusada só na parte que recusa",JSON.stringify(cc));
+    const lr=await p.evaluate(()=>Regras.lerCritica("não gosto de calçado preto com bermuda clara",{principal:{pecas:["C5","B1","S1"]},alternativa:{pecas:[]}}).recusadas.join());
+    confere(lr==="S1","sem IA: “calçado” é sapato, e a bermuda do contexto fica",lr);
+    filaIA=[lookIA(["C5","P3","S2","A4"],["C2","P1","S1","A3"])];r=await montar(p,{pedido:"jantar"});
+    const prAntes=cods(r.principal);
+    /* A IA troca o look inteiro e repete a cor recusada: o app mantém a camisa e a calça e troca o sapato marrom */
+    filaIA=[lookIA(["C2","P1","S2","A3"],["C2","P1","S1","A3"])];
+    r=await montar(p,{critica:"não gosto de sapato marrom com calça caqui"});
+    const prAj=cods(r.principal),pedAj=JSON.stringify(enviados[enviados.length-1]);
+    const cimaAntes=prAntes.find(c=>c[0]==="C"),baixoAntes=prAntes.find(c=>c[0]==="P");
+    confere(prAntes.includes("S2")&&prAj.includes(cimaAntes)&&prAj.includes(baixoAntes)&&!prAj.includes("S2")&&prAj.some(c=>c[0]==="S"),"ajuste: só o sapato muda, sem repetir a cor recusada",prAntes.join()+" → "+prAj.join());
+    confere(/Cores que ele recusou neste pedido[^"]*sapato marrom/.test(pedAj)&&!/\\nS2 \|/.test(pedAj),"ajuste: cor recusada vai no pedido e as peças dessa cor saem do inventário");
+    await p.evaluate(()=>{state.lookVer="alternativa"});
+    filaIA=[lookIA(["C5","P3","S3"],["C2","P1","S1","A3"])];
+    r=await montar(p,{critica:"troca o cinto"});
+    confere(/Ele está vendo o look ALTERNATIVO/.test(JSON.stringify(enviados[enviados.length-1]))&&await p.evaluate(()=>state.lookVer==="alternativa"),"ajuste: vale para o look que ele está vendo, e a tela continua nele");
+    await limparHistorico(p);
     /* formato errado → mensagem, ver resposta, e botão de regras */
     filaIA=["isto não é json","nem isto"];
     r=await montar(p,{pedido:"trabalho"});
