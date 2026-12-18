@@ -96,7 +96,8 @@ const IA=(()=>{
     const tipo=corpo&&corpo.error&&corpo.error.type;
     if(st===401||st===403)return {code:"not_granted",msg:"A chave da API foi recusada. Confira em Configurações."};
     if(st===429)return {code:"rate_limited",msg:"Muitas consultas seguidas. Espere um minuto e tente de novo."};
-    if(st===529||tipo==="overloaded_error")return {code:"overloaded",msg:MSG.sobrecarga};
+    /* 529 e qualquer erro 5xx do serviço (500, 502, 503, 504) valem como sobrecarga: nova tentativa e IA reserva, como no Gemini e nas outras IAs (desde 18/12/2026) */
+    if(st===529||st>=500||tipo==="overloaded_error")return {code:"overloaded",msg:MSG.sobrecarga};
     if(st===400&&/credit|billing|balance/i.test(String(corpo&&corpo.error&&corpo.error.message||"")))return {code:"sem_credito",msg:"A conta da chave está sem crédito. Confira no Console da Anthropic."};
     return {code:"http_"+st,msg:"A Anthropic respondeu com erro ("+st+")."};
   }

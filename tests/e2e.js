@@ -473,6 +473,14 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     r=await montar(p,{pedido:"trabalho"});
     let dgS=await p.evaluate(()=>state.diagnostico.lista[state.diagnostico.lista.length-1]);
     confere(enviados.length-nSob===2&&cods(r.principal).includes("C1")&&dgS.motivos.includes("sobrecarga")&&dgS.modo==="ia"&&!/sobrecarregada/.test((r.avisos||[]).join()),"IA sobrecarregada uma vez: tenta de novo e monta com a IA",JSON.stringify(dgS.tentativas));
+    /* Erro 500 ou 503 do Claude também é sobrecarga: tenta de novo (desde 18/12/2026; antes desistia na hora) */
+    filaIA=[{status:503,json:{type:"error",error:{type:"api_error",message:"Service Unavailable"}}},lookIA(["K1","C1","P1","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"])];nSob=enviados.length;
+    r=await montar(p,{pedido:"trabalho"});
+    dgS=await p.evaluate(()=>state.diagnostico.lista[state.diagnostico.lista.length-1]);
+    confere(enviados.length-nSob===2&&cods(r.principal).includes("C1")&&dgS.modo==="ia","IA com erro 503: tenta de novo e monta com a IA",JSON.stringify(dgS.tentativas));
+    filaIA=[{status:500,json:{type:"error",error:{type:"api_error",message:"Internal server error"}}},lookIA(["K1","C1","P1","A4","S2","A1"],["K3","C3","P1","A3","S1","A2"])];nSob=enviados.length;
+    r=await montar(p,{pedido:"trabalho"});
+    confere(enviados.length-nSob===2&&cods(r.principal).includes("C1"),"IA com erro 500: tenta de novo e monta com a IA");
     filaIA=[sob,sob,sob];nSob=enviados.length;
     r=await montar(p,{pedido:"trabalho"});
     dgS=await p.evaluate(()=>state.diagnostico.lista[state.diagnostico.lista.length-1]);
@@ -622,6 +630,14 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
       confere(!mt,ped+": metais coerentes (dourado não vai com prateado)",cods(r.principal).join());
       if(ped==="trabalho")confere(cods(r.principal).filter(c=>!/^[AL]/.test(c)).every(c=>TRABF.has(c)),"trabalho: só roupas e sapatos marcados (bolsa e acessórios livres)",cods(r.principal).join());
     }
+    /* Filtro de clima sem calça nem bermuda (desde 18/12/2026): saias e vestidos bastam para o filtro valer; a 30 °C os casacos ficam fora */
+    const indispF=async v=>{await p.evaluate(async([v,cs])=>{for(const c of cs){const d=state.pieces.find(x=>x.code===c);await state.col.doc(d._id).set({...Object.fromEntries(Object.entries(d).filter(([k])=>k!=="_id")),indisponivel:v})}},[v,["P1","P2","P3","B1"]]);
+      await p.waitForFunction(v=>state.pieces.filter(x=>["P1","P2","P3","B1"].includes(x.code)).every(x=>!!x.indisponivel===v),v)};
+    await indispF(true);await limparHistorico(p);
+    const pecasComTemp=async t=>{await p.evaluate(t=>{document.querySelector("#temp").value=t},t);r=await montar(p,{pedido:"passeio no parque"});return p.evaluate(()=>{const l=state.diagnostico.lista;return l[l.length-1].pecas})};
+    const n20=await pecasComTemp("20"),n30=await pecasComTemp("30");
+    confere(n30<=n20-2&&!cods(r.principal).some(c=>c[0]==="K"),"sem calça nem bermuda, o filtro de clima continua valendo (casacos fora a 30 °C)",n20+" peças a 20 °C, "+n30+" a 30 °C; look "+cods(r.principal).join());
+    await p.evaluate(()=>{document.querySelector("#temp").value=""});await indispF(false);await limparHistorico(p);
     r=await montar(p,{pedido:"trabalho",evento:true});
     const formMedia=l=>{const ps=cods(l).filter(c=>/^[CPJVKS]/.test(c)).map(c=>F[c][4]);return ps.reduce((a,b)=>a+b,0)/ps.length};
     confere(formMedia(r.principal)>=3.5,"evento: look mais formal",cods(r.principal)+" média "+formMedia(r.principal).toFixed(1));

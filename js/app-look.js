@@ -283,8 +283,8 @@ async function montarLook(critica,opts){
     if(isNaN(maxT)){const m=/máxima (-?\d+)/.exec(previsao||"");if(m)maxT=Number(m[1])}
     const climaOk=p=>{if(trabBlz&&blz(p))return true;if(!["C","P","B","K","V","J"].includes(p.cat)||isNaN(maxT))return true;if(p.cat==="K"&&maxT>=CALOR_SEM_CASACO)return false;const e=(p.estacao||"").toLowerCase();if(maxT>=27&&e==="inverno")return false;if(maxT<=15&&e==="verão")return false;return true};
     const filtrado=disp.filter(p=>pertinente(p)&&climaOk(p));
-    const tem=c=>filtrado.some(p=>p.cat===c);
-    if(filtrado.length>=3&&tem("S")&&(tem("C")||tem("K"))&&(tem("P")||tem("B")))disp=filtrado;
+    /* O filtro vale se ainda der um look completo; saia e vestido contam (desde 18/12/2026: antes, guarda-roupa feminino sem calça nem bermuda perdia o filtro inteiro) */
+    if(lookCompleto(new Set(filtrado.map(p=>p.cat))))disp=filtrado;
     /* Calor em ocasião casual (desde 16/12/2026): com máxima a partir de CALOR_BERMUDA, fora do trabalho, de evento e de ocasião formal,
        as calças não vão ao pedido se houver bermuda (no feminino: short, bermuda, saia ou vestido). Pedido que cita "calça" mantém as calças */
     if(!isNaN(maxT)&&maxT>=CALOR_BERMUDA&&!ehTrabalho(ocasiao)&&!evento&&!RE_FORMAL_CASUAL.test(semAcento(ocasiao))&&!/\bcalca/.test(semAcento(ocasiao))){
@@ -380,7 +380,7 @@ ${outras.join("; ")}
     if(!disp.some(p=>p.cat==="C"||p.cat==="V"||(p.cat==="K"&&!blz(p))))falta.push(fem()?"blusas ou vestidos":"camisas");
     if(!disp.some(p=>p.cat==="P"||p.cat==="J"||p.cat==="V"))falta.push(fem()?"calças, saias ou vestidos":"calças");
     if(!disp.some(p=>p.cat==="S"))falta.push("sapatos");
-    if(falta.length)avisos.push("Faltam "+falta.join(", ")+" marcadas para o trabalho entre as disponíveis hoje. O look veio só com peças de trabalho; marque mais peças ou libere alguma que esteja fora.")}
+    if(falta.length)avisos.push("Entre as peças marcadas para o trabalho e disponíveis hoje, faltam "+(falta.length>1?falta.slice(0,-1).join(", ")+" e "+falta[falta.length-1]:falta[0])+". O look veio só com peças de trabalho; marque mais peças ou libere alguma que esteja fora.")}
   const exigeBlz=trabBlz&&disp.some(blz);
   if(trabBlz&&!exigeBlz)avisos.push("Nenhum blazer disponível para o trabalho (todos fora ou indisponíveis). O look veio sem blazer.");
   const regraBlazer=exigeBlz?`REGRA FIXA DELE: todo traje para o trabalho leva blazer, no expediente comum ou em evento, inclusive em dia quente. O look principal e a alternativa precisam ter um blazer ou um paletó de terno (categoria K: ${disp.filter(blz).map(p=>p.code).join(", ")}). Em dia quente, escolha o blazer mais leve.
