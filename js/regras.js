@@ -41,7 +41,6 @@ const Regras=(()=>{
     let n=1.2*Math.abs(form(p)-alvo);
     const d=diasDesde(ctx.visto[p.code],ctx.hoje);n-=Math.min(2,d/30);
     if(ctx.sugRecentes.has(p.code))n+=2;
-    if(H.foraTend(p))n+=1.5;
     if(ctx.evitar.has(p.code))n+=6;
     if(ctx.manter.has(p.code))n-=12;
     if(ctx.bonus&&ctx.bonus[p.code])n+=ctx.bonus[p.code];

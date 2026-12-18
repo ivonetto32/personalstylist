@@ -45,7 +45,7 @@ Data de ida: ${v.ida||"não informada"}
 Dias: ${v.dias}
 Programação: ${v.prog||"não informada"}
 Bagagem: ${BAG[bagAtual]||"não informada"} (as regras da bagagem prevalecem sobre as regras gerais)
-${regrasViagemTxt(tipoVg,semBlzVg)}${regraTerno()}${regraTend()}
+${regrasViagemTxt(tipoVg,semBlzVg)}${regraTerno()}
 Clima: ${clima}
 
 LOOKS ATUAIS
@@ -176,10 +176,10 @@ const REGRA_MALA_F=`MALA FEMININA (estas regras prevalecem sobre as gerais abaix
 /* Linha do inventário do Montar look: mais curta que invLine (que segue na mala) */
 function cortaTxt(t,n){t=String(t||"").replace(/\s+/g," ").trim();if(t.length<=n)return t;const c=t.slice(0,n);const i=c.lastIndexOf(" ");return (i>n*0.6?c.slice(0,i):c)+"…"}
 function invLineCurta(p,marcaTrib){const est=String(p.estampa||"").trim(),esta=String(p.estacao||"").trim();
-  return [p.code,p.nome,p.cor,p.tecido,/^lisa?$/i.test(est)?"":est,"formalidade "+p.formalidade,/^todas$/i.test(esta)?"":esta,cortaTxt(p.detalhe,p.cat==="A"?70:170),p.obs?"obs: "+cortaTxt(p.obs,120):"",marcaTrib&&p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):"",foraTend(p)?"fora da tendência: "+foraTend(p):""].filter(Boolean).join(" | ")}
+  return [p.code,p.nome,p.cor,p.tecido,/^lisa?$/i.test(est)?"":est,"formalidade "+p.formalidade,/^todas$/i.test(esta)?"":esta,cortaTxt(p.detalhe,p.cat==="A"?70:170),p.obs?"obs: "+cortaTxt(p.obs,120):"",marcaTrib&&p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):""].filter(Boolean).join(" | ")}
 /* Uma linha do inventário para a IA; COLUNAS_INV descreve as colunas no pedido */
 const COLUNAS_INV="(código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs)";
-function invLine(p){return [p.code,p.nome,p.cor,p.tecido,p.estampa,"formalidade "+p.formalidade,p.estacao,p.detalhe,p.obs?"obs: "+p.obs:"",p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):"",foraTend(p)?"fora da tendência: "+foraTend(p):""].filter(Boolean).join(" | ")}
+function invLine(p){return [p.code,p.nome,p.cor,p.tecido,p.estampa,"formalidade "+p.formalidade,p.estacao,p.detalhe,p.obs?"obs: "+p.obs:"",p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):""].filter(Boolean).join(" | ")}
 /* Uma gravação da mala por vez; cada uma grava o estado mais recente da tela */
 let filaVg=Promise.resolve();
 async function saveViagem(changes){
@@ -229,7 +229,7 @@ ${regrasViagemTxt(tipoVg,semBlzVg)}
 INVENTÁRIO ${COLUNAS_INV}
 ${inv}
 
-${fem()?REGRA_MALA_F:""}Regras: monte uma mala enxuta, com o menor conjunto de peças que cubra todos os dias e compromissos com bom gosto. Priorize peças versáteis que combinem entre si: repita calças, blazers e sapatos entre os dias e varie as camisas. Considere o clima do destino. ${TXT_CALOR.replace("Com máxima","Nos dias com máxima")}${fem()?"":" "+TXT_SAPATO} Em viagens de calor ou de praia, inclua bermudas (categoria B): as de poliéster ou marcadas "de praia" nas observações são para a praia, e as de sarja, linho ou jeans para passeios. No máximo 3 pares de sapatos; leve cinto(s) combinando com os sapatos (cintos não precisam de marcação de trabalho), um relógio que combine com os looks (social se houver compromissos de trabalho), óculos de sol se houver previsão de sol, e gravatas: em viagem a trabalho, a gravata de cada look de trabalho; nas demais, se a programação pedir. ${regraTerno()}${regraTend()} Monte um look por dia ou por compromisso, usando só peças da mala.
+${fem()?REGRA_MALA_F:""}Regras: monte uma mala enxuta, com o menor conjunto de peças que cubra todos os dias e compromissos com bom gosto. Priorize peças versáteis que combinem entre si: repita calças, blazers e sapatos entre os dias e varie as camisas. Considere o clima do destino. ${TXT_CALOR.replace("Com máxima","Nos dias com máxima")}${fem()?"":" "+TXT_SAPATO} Em viagens de calor ou de praia, inclua bermudas (categoria B): as de poliéster ou marcadas "de praia" nas observações são para a praia, e as de sarja, linho ou jeans para passeios. No máximo 3 pares de sapatos; leve cinto(s) combinando com os sapatos (cintos não precisam de marcação de trabalho), um relógio que combine com os looks (social se houver compromissos de trabalho), óculos de sol se houver previsão de sol, e gravatas: em viagem a trabalho, a gravata de cada look de trabalho; nas demais, se a programação pedir. ${regraTerno()} Monte um look por dia ou por compromisso, usando só peças da mala.
 ${comoUsarTxt()}
 Responda só com JSON neste formato:
 {"pecas":["K09","C02","P14","S08"],"dias":[{"titulo":"Dia 1 — reunião","tipo":"terno","pecas":["K09","C02","P14","S08"],"porque":"como usar, em uma frase curta"}],"dicas":"uma ou duas frases, como o que vestir no deslocamento"}`;

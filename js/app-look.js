@@ -424,7 +424,7 @@ Peças há mais tempo sem aparecer em looks (prefira-as quando combinarem com a 
 INVENTÁRIO (código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs; estampa lisa e estação "todas" não aparecem)
 ${inv}
 ${outrasTxt}
-${regraBlazer}${regraGrav}${fem()?regraTribF:regraTrib}${regraTerno()}${regraTend()}
+${regraBlazer}${regraGrav}${fem()?regraTribF:regraTrib}${regraTerno()}
 ${regrasLookTxt()}${lacTxt()}
 ${comoUsarTxt()}
 ${hist}${crit}

@@ -21,9 +21,8 @@ function renderIaInfo(){
   const kc=$("#cfg-key-como");if(kc)kc.textContent=inf.como;
   const ap=$("#cfg-key-apagar");if(ap)ap.disabled=!on;
   const tb=$("#pf-tend-btn");if(tb){tb.disabled=!on;tb.title=on?"":"Precisa da chave da IA (Configurações)"}
-  const cb=$("#pf-corpo-btn");if(cb){cb.disabled=!on;cb.title=on?"":"Precisa da chave da IA (Configurações)"}
   renderReserva();
-  const tn=$("#pf-tend-nota");if(tn)tn.textContent=on?"Consulta a IA (sem pesquisa na web) e mostra uma prévia antes de gravar.":"Disponível só com a chave da IA, em Configurações.";
+  notaTend();
 }
 /* IA reserva: só aparecem as IAs com chave e modelo já testados neste aparelho (fora a principal); só texto no select */
 function renderReserva(){

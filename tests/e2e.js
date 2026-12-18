@@ -118,6 +118,8 @@ async function montar(p,{pedido="",quando="0",evento=false,critica,outro}={}){
 }
 const cods=l=>(l&&l.pecas)||[];
 /* Zera o histórico e a memória do pedido entre os cenários (looks usados, recusas, sugestões recentes) */
+/* Revisão das peças fora da moda: fica em Salvos, Resumo (desde 18/12/2026) */
+async function abreRevisao(p){await p.click('nav button[data-tab="salvos"]');await p.evaluate(()=>document.querySelector('#svAba [data-a="resumo"]').click());await p.waitForSelector("#pf-tend-btn",{state:"visible"})}
 async function limparHistorico(p){await p.evaluate(async()=>{const snap=await state.col.get();
   for(const d of snap.docs){const v=d.data();if(v.kind==="look"||["pedido","fora_hoje","sugestoes"].includes(d.id))await state.col.doc(d.id).delete()}
   state.feitos=new Set();state.current=null;state.pedido=null});
@@ -138,7 +140,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(await p.evaluate(()=>state.pieces.length)===28,"28 peças restauradas",txt);
     /* Meu estilo com quatro campos (desde 17/12/2026): os campos antigos saíram da tela; o texto que havia neles vai para os principais */
     await p.click('nav button[data-tab="perfil"]');
-    confere(await p.evaluate(()=>["#pf-dress","#pf-estilo","#pf-acessorios","#pf-biotipo","#pf-paleta","#pf-tendencias"].every(q=>!document.querySelector(q))&&["#pf-cidade","#pf-sobre","#pf-cores","#pf-caimento","#pf-aprendizados","#pf-corpo-btn","#pf-tend-btn"].every(q=>document.querySelector(q).offsetParent!==null)),"Meu estilo: só os quatro campos, a cidade e os dois botões da IA");
+    confere(await p.evaluate(()=>["#pf-dress","#pf-estilo","#pf-acessorios","#pf-biotipo","#pf-paleta","#pf-tendencias"].every(q=>!document.querySelector(q))&&["#pf-cidade","#pf-sobre","#pf-cores","#pf-caimento","#pf-aprendizados"].every(q=>document.querySelector(q).offsetParent!==null)&&!document.querySelector("#pf-corpo-btn")&&!document.querySelector("#corpoDlg")&&!document.querySelector("#tab-perfil #pf-tend-btn")),"Meu estilo: só os quatro campos e a cidade, sem botões da IA");
     const sobreTela=await p.inputValue("#pf-sobre");
     confere(/Pessoa fictícia de teste/.test(sobreTela)&&/Trabalho: social no trabalho/.test(sobreTela)&&/Estilo: clássico/.test(sobreTela)&&!(await p.isHidden("#pf-legado")),"Meu estilo: o texto dos campos antigos aparece no campo Sobre, com aviso",sobreTela);
     confere(await p.evaluate(()=>/Trabalho: social no trabalho/.test(perfilTxt())&&!/Dress code/.test(perfilTxt())),"Meu estilo: o assessor recebe o texto antigo dentro de Sobre");
@@ -541,7 +543,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     /* cada lote só aceita peças dele: a resposta com P4 vale só no lote em que P4 está */
     filaIA=[{tendencias:"Alfaiataria leve e tons terrosos.",datadas:"lavagem muito clara"},...Array(4).fill(0).map(()=>({pecas:[{code:"P4",motivo:"lavagem datada"}]}))];
     const n0=enviados.length;
-    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await abreRevisao(p);await p.click("#pf-tend-btn");
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     const envT=enviados.slice(n0);
     confere(envT.length===5&&!!envT[0].tools&&envT[0].tools[0].type.startsWith("web_search"),"tendências: 1 pesquisa na web e 4 lotes de peças",String(envT.length));
@@ -551,51 +553,24 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(await p.evaluate(()=>!state.tendRev&&!(state.perfil.tendencias)),"tendências: prévia não grava sozinha");
     await p.click("#pf-tend-prev .btn:not(.ghost)");await p.waitForFunction(()=>state.tendRev&&state.tendRev.pecas.length===1);
     confere(await p.evaluate(()=>state.tendRev.tendencias==="Alfaiataria leve e tons terrosos."&&!("tendencias" in state.perfil)&&!/Alfaiataria leve/.test(perfilTxt())),"tendências: a revisão é salva com o toque, e o texto não vai para os looks");
-    /* Analisar por foto: fotos só na memória, sem metadados, rascunho editável, nada grava sem Salvar */
-    await p.click("#pf-corpo-btn");await p.waitForFunction(()=>document.querySelector("#corpoDlg").open);
-    await p.click("#corpo-analisar");
-    confere(/pelo menos uma foto/.test(await p.textContent("#corpo-erro")),"biotipo: pede ao menos uma foto");
-    await p.setInputFiles("#corpo-inteiro",[{name:"x.txt",mimeType:"text/plain",buffer:Buffer.from("teste")}]);
-    await p.waitForFunction(()=>/imagem/.test(document.querySelector("#corpo-inteiro-ok").textContent));
-    confere(await p.evaluate(()=>!corpoFotos.inteiro),"biotipo: recusa arquivo que não é imagem");
-    await p.setInputFiles("#corpo-inteiro",[{name:"corpo.png",mimeType:"image/png",buffer:png([120,90,80],600,1200)}]);
-    await p.setInputFiles("#corpo-rosto",[{name:"rosto.png",mimeType:"image/png",buffer:png([200,160,140],300,300)}]);
-    await p.waitForFunction(()=>corpoFotos.inteiro&&corpoFotos.rosto);
-    await p.click("#corpo-analisar");
-    confere(/concord/i.test(await p.textContent("#corpo-erro")),"biotipo: exige a concordância com o envio");
-    await p.check("#corpo-consente");
-    const nC=enviados.length;
-    filaIA=[{biotipo:'Retângulo <img src=x onerror="window.__xss2=1">; paletó cobrindo o quadril.',paleta:"Favorecem: azul-marinho, vinho; Neutros: cinza; Evitar perto do rosto: laranja",aviso:"Luz amarelada."}];
-    await p.click("#corpo-analisar");
-    await p.waitForFunction(()=>!document.querySelector("#pf-corpo-prev").classList.contains("hidden"),null,{timeout:20000});
-    const envC=enviados.slice(nC);const imgsC=envC.length?envC[0].messages[0].content.filter(b=>b.type==="image"):[];
-    confere(envC.length===1&&imgsC.length===2&&imgsC.every(b=>b.source.media_type==="image/jpeg"),"biotipo: uma consulta com as duas fotos, regravadas em JPEG (sem metadados)",String(envC.length));
-    confere(await p.evaluate(()=>!corpoFotos.inteiro&&!corpoFotos.rosto&&!document.querySelector("#corpoDlg").open),"biotipo: fotos descartadas depois do envio");
-    confere(await p.evaluate(async()=>{const s=await state.col.get();return !s.docs.some(d=>/corpo|rosto|biotipo/i.test(d.id))&&!/Evitar perto do rosto|paletó cobrindo/.test(state.perfil.cores+" "+state.perfil.caimento)}),"biotipo: rascunho não grava sozinho e nenhuma foto vai para o banco");
-    confere(await p.evaluate(()=>!window.__xss2&&!document.querySelector('#pf-corpo-prev img')),"biotipo: resposta exibida como texto");
-    confere(/Luz amarelada/.test(await p.textContent("#pf-corpo-prev")),"biotipo: mostra as limitações da análise");
-    await p.fill("#pf-corpo-pal-r","Favorecem: azul-marinho; Neutros: cinza; Evitar perto do rosto: laranja");
-    await p.click("#pf-corpo-prev .btn:not(.ghost)");await p.waitForFunction(()=>/Evitar perto do rosto: laranja/.test(state.perfil.cores||"")&&/paletó cobrindo/.test(state.perfil.caimento||""));
-    confere(/Favorecem: azul-marinho; Neutros: cinza; Evitar perto do rosto: laranja$/.test(await p.inputValue("#pf-cores"))&&/paletó cobrindo/.test(await p.inputValue("#pf-caimento")),"biotipo: salvo com o toque no fim de Cores e de Caimento, com a correção feita no rascunho");
-    confere(await p.evaluate(()=>/Pessoa fictícia de teste/.test(state.perfil.sobre)&&state.tendRev&&state.tendRev.pecas.length===1),"biotipo: salvar não apaga o resto do perfil");
-    filaIA=[lookIA(["C5","B1","S3"],["C8","P4","S3"])];const nL=enviados.length;
-    r=await montar(p,{pedido:"passeio"});
-    confere(enviados.slice(nL).some(c=>/Cores e peças que prefere ou evita[^\n]*azul-marinho/.test(JSON.stringify(c.messages))&&/Caimento: [^\n]*Retângulo/.test(JSON.stringify(c.messages))),"biotipo: biotipo e cores vão no pedido do look (em Caimento e em Cores)");
-    /* recusa da IA (foto sem pessoa adulta): avisa e não grava */
-    await p.click('nav button[data-tab="perfil"]');
-    await p.click("#pf-corpo-btn");await p.setInputFiles("#corpo-rosto",[{name:"r.png",mimeType:"image/png",buffer:png([10,10,10],200,200)}]);
-    await p.waitForFunction(()=>corpoFotos.rosto);await p.check("#corpo-consente");
-    filaIA=[{erro:"a foto não mostra uma pessoa."}];await p.click("#corpo-analisar");
-    await p.waitForFunction(()=>/não fez a análise/.test(document.querySelector("#pf-corpo-st").textContent),null,{timeout:20000});
-    confere(await p.evaluate(()=>/Favorecem: azul-marinho;/.test(state.perfil.cores)),"biotipo: recusa da IA avisa e mantém o que estava salvo");
+    /* O selo é só alerta (desde 18/12/2026): a peça marcada continua no pedido sem a marca, e o pedido não manda evitar as marcadas */
+    confere(await p.evaluate(()=>!!foraTend(byCode("P4"))),"revisão: P4 ficou com o selo fora da tendência");
+    filaIA=[lookIA(["C5","P4","S3"],["C8","P4","S3"])];const nTd=enviados.length;
+    r=await montar(p,{pedido:"passeio com a P4"});
+    const txtTd=JSON.stringify(enviados.slice(nTd));
+    confere(/\\nP4 \|/.test(txtTd)&&!/fora da tend/i.test(txtTd)&&!/prefira as outras/i.test(txtTd)&&cods(r.principal).includes("P4"),"revisão: a peça fora da moda vai ao pedido como as outras, sem selo nem preferência");
+    await abreRevisao(p);
+    confere(/Última revisão: /.test(await p.textContent("#pf-tend-nota")),"revisão: o Resumo mostra a data da última revisão",await p.textContent("#pf-tend-nota"));
+    await p.evaluate(async d=>{await state.col.doc("tendencia_rev").set({...state.tendRev,data:d});},hojeIso(-200));await p.waitForFunction(d=>state.tendRev.data===d,hojeIso(-200));
+    confere(/vale revisar de novo/.test(await p.textContent("#pf-tend-nota")),"revisão: depois de 6 meses, lembra de revisar de novo",await p.textContent("#pf-tend-nota"));
     /* apagar chave */
     await p.click("#cfgBtn");await p.click("#cfg-key-apagar");await p.waitForTimeout(200);
     confere(!(await p.evaluate(()=>IA.ativa())),"Apagar chave desliga a IA");
-    confere(await p.isDisabled("#pf-tend-btn"),"sem chave, Atualizar tendências fica desligado");
-    confere(await p.isDisabled("#pf-corpo-btn"),"sem chave, Analisar por foto fica desligado");
+    confere(await p.isDisabled("#pf-tend-btn")&&/só com a chave/.test(await p.textContent("#pf-tend-nota")),"sem chave, Revisar peças fica desligado e avisa");
     await p.click("#cfgClose");
     /* Backup exportado não leva a chave nem o diagnóstico */
     await p.evaluate(()=>IA.salvar("sk-ant-api03-"+"x".repeat(40)));
+    await p.click('nav button[data-tab="perfil"]');
     const dl=p.waitForEvent("download");await p.click("#bk-exp");const d=await dl;const conteudo=fs.readFileSync(await d.path(),"utf8");
     confere(/^personal-stylist-backup-\d{4}-\d{2}-\d{2}\.json$/.test(d.suggestedFilename()),"backup: nome do arquivo",d.suggestedFilename());
     confere(!/sk-ant/.test(conteudo)&&!/"diagnostico"/.test(conteudo),"backup: sem chave e sem diagnóstico");
@@ -700,7 +675,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(!txtSup.some(l=>/^P\d/.test(l))&&txtSup.some(l=>/^(B|J|V)\d/.test(l)),"IA, feminino, 30 °C, supermercado: sem calças, com short, saia ou vestido");
     await p.evaluate(()=>{document.querySelector("#temp").value=""});
     pesquisaWeb=false;filaIA=[{tendencias:"Tons terrosos e alfaiataria fluida.",datadas:"skinny jeans"},...Array(Math.ceil((PECAS_F.length+2)/8)).fill(0).map(()=>({pecas:[{code:"P2",motivo:"modelagem datada"}]}))];
-    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await abreRevisao(p);await p.click("#pf-tend-btn");
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     confere(/pesquisa na web não está disponível/.test(await p.textContent("#pf-tend-prev")),"tendências sem pesquisa na web: avisa e segue");
     pesquisaWeb=true;
@@ -807,7 +782,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     const nLotes=Math.ceil((await p.evaluate(()=>state.pieces.filter(x=>!x.indisponivel).length))/8);
     filaGem=[{tendencias:"Alfaiataria fluida.",datadas:"skinny"},...Array(nLotes).fill(0).map(()=>({pecas:[{code:"P2",motivo:"modelagem datada"}]}))];
     g0=enviadosGem.length;
-    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await abreRevisao(p);await p.click("#pf-tend-btn");
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     confere(/Gemini gratuito não pesquisa/.test(await p.textContent("#pf-tend-prev"))&&enviadosGem.length-g0===1+nLotes&&enviadosGem.slice(g0+1).every(x=>x.corpo.contents[0].parts.some(q=>q.inline_data)),"Gemini: tendências sem pesquisa, peças revistas pelas fotos");
     /* Outras IAs no formato da OpenAI */
@@ -851,7 +826,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     oaiRecusa=new Set();
     /* Tendências: sem pesquisa na web, com aviso */
     filaOai=[{tendencias:"Alfaiataria fluida.",datadas:"skinny"},...Array(nLotes).fill(0).map(()=>({pecas:[]}))];
-    await p.click('nav button[data-tab="perfil"]');await p.click("#pf-tend-btn");
+    await abreRevisao(p);await p.click("#pf-tend-btn");
     await p.waitForFunction(()=>!document.querySelector("#pf-tend-prev").classList.contains("hidden"),null,{timeout:20000});
     confere(/ChatGPT não pesquisa na web/.test(await p.textContent("#pf-tend-prev")),"ChatGPT: tendências sem pesquisa, com aviso");
     await p.click("#pf-tend-prev button.ghost");

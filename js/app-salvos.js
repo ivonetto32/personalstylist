@@ -87,7 +87,7 @@ function renderResumo(){
     const det=document.createElement("details");det.className="rs-det";det.open=!!state.tendAberto;det.ontoggle=()=>{state.tendAberto=det.open};
     const sm=document.createElement("summary");sm.textContent="Fora da tendência ("+ftd.length+")";det.append(sm);
     const r=state.tendRev,dt=/^\d{4}-\d{2}-\d{2}$/.test(r.data)?br(r.data):"";
-    det.append(nota((dt?"Revisão de "+dt+(r.estacao?", "+r.estacao:"")+". ":"")+"Continuam nos looks, mas o assessor prefere as outras. Não é indicação automática de doação: decida peça a peça. Toque numa peça para ver o motivo ou tirar a marcação."));
+    det.append(nota((dt?"Revisão de "+dt+(r.estacao?", "+r.estacao:"")+". ":"")+"Continuam nos looks normalmente: é um alerta para renovar, não indicação de doação. Decida peça a peça; toque numa peça para ver o motivo ou tirar a marcação."));
     det.append(grade(ftd.map(p=>[p,foraTend(p)])));box.append(det);
   }
   const lac=((state.lacunas&&state.lacunas.lista)||[]);
