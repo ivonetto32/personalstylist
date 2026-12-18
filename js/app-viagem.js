@@ -2,6 +2,11 @@
 
 /* Revisão da mala: rever looks com a mala atual, ou ajustar a mala a partir de um pedido */
 let vgBusy=false;
+/* Parar (desde 18/12/2026): Montar mala, Ajustar mala e Rever looks podem ser interrompidos enquanto a IA responde, como o Montar look */
+let vgCtl=null;
+function vgPararInicio(usarIA){vgCtl=new AbortController();$("#vg-parar-row").classList.toggle("hidden",!usarIA);return vgCtl.signal}
+function vgPararFim(){vgCtl=null;$("#vg-parar-row").classList.add("hidden")}
+$("#vg-parar").onclick=()=>{if(vgCtl)vgCtl.abort()};
 async function replanMala(modo,critica){
   const v=state.viagem;const st=$("#vg-status");
   if(!v||!v.pecas)return;
@@ -71,7 +76,7 @@ Em "excluir" e "incluir", liste só os códigos que o pedido atual manda explici
       const climaDias=(v.climaDias||[]);
       const m=Regras.montarMala({tipoVg,dias:v.dias,prog:v.prog,bag:bagAtual,incluidas:modo==="rever"?[]:incR.filter(c=>pool.some(p=>p.code===c)),pool,climaDias,semBlz:semBlzVg,destino:v.destino,hoje:today(),seed:Date.now()});
       return {...m,excluir:rEx,incluir:rInc,faltas:modo==="ajustar"&&!rEx.length&&!rInc.length?"Sem a IA, o ajuste só entende peças citadas pelo código (por exemplo: sem a C03; inclui a P02). Os looks foram refeitos.":""}};
-    const r=await malaConferida(st,usarIA,prompt,porRegrasVg,tipoVg,poolVg,semBlzVg);
+    const r=await malaConferida(st,usarIA,prompt,porRegrasVg,tipoVg,poolVg,semBlzVg,vgPararInicio(usarIA));vgPararFim();
     /* Parte da mala como está agora: o que ele marcou ou tirou enquanto o assessor respondia vale; mala apagada ou trocada não volta */
     const v2=state.viagem;
     if(!v2||!Array.isArray(v2.pecas)||(v2.criadoEm||"")!==(v.criadoEm||"")||v2.destino!==v.destino){st.textContent="A mala mudou enquanto o assessor respondia. Nada foi alterado.";return}
@@ -97,7 +102,7 @@ Em "excluir" e "incluir", liste só os códigos que o pedido atual manda explici
     if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta do assessor veio num formato que o app não conseguiu ler. Tente de novo.");
     else{st.textContent=msgErroIA(e,"Não foi possível revisar a mala agora. Tente de novo.");
       if(usarIA&&e&&e.code!=="cancelled")botaoRegras(st,()=>replanMala(modo,critica),true)}
-  }finally{vgBusy=false}
+  }finally{vgBusy=false;vgPararFim()}
 }
 
 /* Mala lida do banco: listas fora do formato viram listas vazias, para um registro estranho não derrubar a tela */
@@ -125,10 +130,10 @@ function problemasLookVg(codes,tipo,pool,semBlz){
 function lerPlanoVg(r){return (Array.isArray(r.dias)?r.dias:[]).map(d=>({titulo:String(d.titulo||""),tipo:["trabalho","terno","lazer"].includes(d.tipo)?d.tipo:"lazer",pecas:uniq((d.pecas||[]).filter(c=>!!byCode(c))),porque:String(d.porque||"")})).filter(d=>d.pecas.length)}
 /* Mala pela IA ou pelas regras. Confere as regras do trabalho e do terno; se a IA quebrar alguma, pede de novo uma vez,
    com os problemas; o que sobrar, corrigirPlanoVg corrige depois */
-async function malaConferida(st,usarIA,prompt,porRegras,tipoVg,pool,semBlz){
+async function malaConferida(st,usarIA,prompt,porRegras,tipoVg,pool,semBlz,signal){
   let r,extra="";
   for(let tent=0;tent<2;tent++){
-    r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{modelTier:"default"},"dias"):porRegras();
+    r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{modelTier:"default",signal},"dias"):porRegras();
     if(!usarIA)break;
     const pr=problemasPlanoVg(lerPlanoVg(r),tipoVg,pool,semBlz);
     if(!pr.length)break;
@@ -233,7 +238,7 @@ Responda só com JSON neste formato:
     const ok=c=>!!byCode(c);
     const tMin=(()=>{const m=/(-?\d+)/.exec(temp);return m?Number(m[1]):null})();
     const climaR=temp&&tMin!=null?Array.from({length:dias},()=>({max:tMin,min:tMin-6,chuva:/chuv/i.test(temp)?70:0,sol:/sol/i.test(temp)})):climaDias;
-    const r=await malaConferida(st,usarIA,prompt,()=>Regras.montarMala({tipoVg,dias,prog,bag,incluidas:[],pool:poolVg,climaDias:climaR,semBlz:semBlzVg,destino:dest,hoje:today(),seed:Date.now()}),tipoVg,poolVg,semBlzVg);
+    const r=await malaConferida(st,usarIA,prompt,()=>Regras.montarMala({tipoVg,dias,prog,bag,incluidas:[],pool:poolVg,climaDias:climaR,semBlz:semBlzVg,destino:dest,hoje:today(),seed:Date.now()}),tipoVg,poolVg,semBlzVg,vgPararInicio(usarIA));vgPararFim();
     const plano=corrigirPlanoVg(lerPlanoVg(r),tipoVg,poolVg).filter(d=>d.pecas.length);
     const set=new Set((r.pecas||[]).filter(ok));plano.forEach(d=>d.pecas.forEach(c=>set.add(c)));
     if(!set.size)throw{code:"vazio"};
@@ -244,7 +249,7 @@ Responda só com JSON neste formato:
     if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta do assessor veio num formato que o app não conseguiu ler. Tente de novo.");
     else{st.textContent=msgErroIA(e,"Não foi possível montar a mala agora. Tente de novo.");
       if(usarIA&&e&&e.code!=="cancelled")botaoRegras(st,()=>{forcarRegrasVg=true;$("#vg-montar").click()},true)}
-  }finally{$("#vg-montar").disabled=false}
+  }finally{$("#vg-montar").disabled=false;vgPararFim()}
 };
 $("#vgNova").onclick=()=>{state.vgAberto=true;renderViagem();$("#vg-dest").focus()};
 /* Encerrar a viagem apaga a mala: a próxima começa do zero, com o guarda-roupa e a previsão do novo destino.
