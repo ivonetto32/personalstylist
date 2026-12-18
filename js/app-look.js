@@ -828,6 +828,16 @@ function caixaAprendizado(c){
   nao.onclick=()=>{c.aprendizado="";if(state.current===c)renderLook()};
   r.append(sim,nao);box.append(t,r);return box}
 /* Cada combinação guarda todas as datas de uso em "usos" (usadoEm = a mais recente, para compatibilidade) */
+/* Histórico de uso (desde 18/12/2026): só os últimos 90 dias, o máximo que as regras e o Resumo usam (descanso: até 10 dias;
+   rodízio da semana: 7; looks enviados à IA: 13; paradas há mais de 3 meses: 90). Ao abrir o app, as datas mais antigas são
+   apagadas, e o look que fica sem nenhuma data sai; os favoritos ficam (só sem as datas antigas). */
+const HIST_DIAS=90;
+async function podarHistorico(){
+  if(!state.col)return;const lim=today(-HIST_DIAS);
+  for(const l of state.looks){const us=usosDe(l),ficam=us.filter(d=>d>=lim);if(ficam.length===us.length)continue;
+    try{if(!ficam.length&&!l.favorito)await state.col.doc(l._id).delete();
+      else{const {_id,...v}=l;await state.col.doc(_id).set({...v,usos:ficam,usadoEm:ficam.length?ficam[ficam.length-1]:null})}}catch{}}
+}
 function usosDe(l){const u=(Array.isArray(l.usos)?l.usos:[]).filter(d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d));if(typeof l.usadoEm==="string"&&!u.includes(l.usadoEm))u.push(l.usadoEm);return uniq(u).sort()}
 function lookKey(pecas){return "look_"+[...pecas].sort().join("-")}
 function mesclarLooks(a,b){

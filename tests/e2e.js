@@ -240,6 +240,19 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cods(r.principal).includes("S2")&&r.avisos.some(a=>/S2/.test(a)),"todos os sapatos de trabalho descansando: volta o mais parado, com aviso",cods(r.principal).join()+" — "+r.avisos.join(" | "));
     await limparHistorico(p);
 
+    /* Histórico de 90 dias (desde 18/12/2026): datas mais antigas saem; look sem nenhuma data sai, menos os favoritos */
+    log.push("Histórico de 90 dias");
+    await limparHistorico(p);
+    await p.evaluate(async([d200,d50,d5])=>{const lk=(id,pecas,usos,fav)=>state.col.doc(id).set({kind:"look",pecas,ocasiao:"",porque:"",criadoEm:usos[0]+"T10:00:00.000Z",usadoEm:usos[usos.length-1],usos,favorito:fav});
+      await lk("look_velho",["C1","P1","S1"],[d200],false);await lk("look_fav",["C2","P3","S2"],[d200,d5],true);
+      await lk("look_fav_velho",["C3","P3","S2"],[d200],true);await lk("look_meio",["C3","P1","S1"],[d50],false)},[hojeIso(-200),hojeIso(-50),hojeIso(-5)]);
+    await p.waitForFunction(()=>["look_velho","look_fav","look_fav_velho","look_meio"].every(id=>state.looks.some(l=>l._id===id)));
+    await p.evaluate(()=>podarHistorico());
+    await p.waitForFunction(()=>!state.looks.some(l=>l._id==="look_velho")&&state.looks.find(l=>l._id==="look_fav_velho").usadoEm===null,null,{timeout:5000}).catch(()=>{});
+    const hs=await p.evaluate(()=>{const g=id=>state.looks.find(l=>l._id===id);return {velho:!!g("look_velho"),fav:g("look_fav").usos,favV:[g("look_fav_velho").usos,g("look_fav_velho").usadoEm],meio:g("look_meio").usos}});
+    confere(!hs.velho&&JSON.stringify(hs.fav)===JSON.stringify([hojeIso(-5)])&&JSON.stringify(hs.favV)===JSON.stringify([[],null])&&JSON.stringify(hs.meio)===JSON.stringify([hojeIso(-50)]),"histórico: só os últimos 90 dias; look sem datas sai, favoritos ficam",JSON.stringify(hs));
+    await limparHistorico(p);
+
     /* Ajustar e Montar outro */
     log.push("Ajustar, Montar outro, descanso e rodízio");
     r=await montar(p,{pedido:"trabalho"});const antes=cods(r.principal);const cam=antes.find(c=>c[0]==="C");

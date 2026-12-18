@@ -55,7 +55,7 @@ function renderResumo(){
   const br=d=>d.split("-").reverse().join("/");
   if(!totalUsos)box.append(nota("Marque looks como usados (“Usei hoje”) para ver aqui as peças mais usadas e as paradas."));
   else{
-    box.append(tit("Mais usadas"));
+    box.append(tit("Mais usadas nos últimos 3 meses"));
     {const fx=grade(state.pieces.filter(p=>vezes[p.code]).sort((a,b)=>vezes[b.code]-vezes[a.code]||a.code.localeCompare(b.code)).slice(0,10)
       .map(p=>[p,vezes[p.code]+" vez"+(vezes[p.code]===1?"":"es")]));fx.classList.add("faixa");box.append(fx)}
     /* Paradas: sem uso há 90 dias ou nunca usadas; peças cadastradas há menos de 30 dias e indisponíveis ficam de fora */
@@ -67,7 +67,7 @@ function renderResumo(){
       const det=document.createElement("details");det.className="rs-det";det.open=!!state.paradasAberto;det.ontoggle=()=>{state.paradasAberto=det.open};
       const sm=document.createElement("summary");sm.textContent="Paradas há mais de 3 meses ("+paradas.length+")";det.append(sm);
       det.append(nota("Candidatas a doação, ou a lembrar de usar. Para doar várias, use ⋮ (Mais opções), Excluir várias na aba Peças com estes códigos: "+paradas.slice(0,30).map(p=>p.code).join(", ")+"."));
-      det.append(grade(paradas.slice(0,12).map(p=>[p,ultimo[p.code]?"usada em "+br(ultimo[p.code]):"nunca usada"])));
+      det.append(grade(paradas.slice(0,12).map(p=>[p,ultimo[p.code]?"usada em "+br(ultimo[p.code]):"sem uso nos últimos 3 meses"])));
       if(paradas.length>12)det.append(nota("E mais "+(paradas.length-12)+"."));
       box.append(det);
     }
