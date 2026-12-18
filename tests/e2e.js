@@ -383,6 +383,22 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.evaluate(async()=>{for(const c of ["S1","S2"]){const d=state.pieces.find(x=>x.code===c);await state.col.doc(d._id).set({...Object.fromEntries(Object.entries(d).filter(([k])=>k!=="_id")),indisponivel:false})}});
     await p.waitForFunction(()=>state.pieces.filter(x=>["S1","S2"].includes(x.code)).every(x=>!x.indisponivel));
     await limparHistorico(p);
+    /* Observação da crítica (desde 18/12/2026): só vai para Meu estilo com Guardar; repetida não pergunta de novo; Não descarta */
+    log.push("Observação da crítica");
+    const apAntes=await p.evaluate(()=>state.perfil.aprendizados||"");
+    const lookAp=ap=>({...lookIA(["K1","C3","P3","S2","A1"],["K3","C2","P1","S1","A2"]),aprendizado:ap});
+    filaIA=[lookIA(["K1","C2","P3","S2","A1"],["K3","C3","P1","S1","A2"])];r=await montar(p,{pedido:"trabalho"});
+    filaIA=[lookAp("Prefere camisa lisa no trabalho.")];r=await montar(p,{critica:"prefiro camisa lisa"});
+    confere(await p.evaluate(a=>(state.perfil.aprendizados||"")===a,apAntes)&&/Guardar esta observação/.test(await p.textContent("#lookOut")),"observação: não grava sozinha e pergunta abaixo do look");
+    await p.click('#lookOut .lk-ap button:text-is("Guardar")');
+    confere(await p.waitForFunction(()=>/Prefere camisa lisa no trabalho\./.test(state.perfil.aprendizados||""),null,{timeout:5000}).then(()=>true,()=>false)&&/Guardado em Meu estilo/.test(await p.textContent("#lookOut")),"observação: Guardar grava em Meu estilo e confirma");
+    filaIA=[lookAp("prefere camisa lisa no trabalho")];r=await montar(p,{critica:"de novo, camisa lisa"});
+    confere(!/Guardar esta observação/.test(await p.textContent("#lookOut")),"observação: repetida não pergunta de novo");
+    filaIA=[lookAp("Evita gravata vermelha.")];r=await montar(p,{critica:"não gosto de gravata vermelha"});
+    await p.click('#lookOut .lk-ap button:text-is("Não")');
+    confere(await p.evaluate(()=>!/gravata vermelha/i.test(state.perfil.aprendizados||""))&&!/Guardar esta observação/.test(await p.textContent("#lookOut")),"observação: Não descarta sem gravar");
+    await p.evaluate(async a=>{const pf=copiaPerfil();pf.aprendizados=a;await state.col.doc("perfil").set(pf);state.perfil=pf},apAntes);
+    await limparHistorico(p);
     /* formato errado → mensagem, ver resposta, e botão de regras */
     filaIA=["isto não é json","nem isto"];
     r=await montar(p,{pedido:"trabalho"});

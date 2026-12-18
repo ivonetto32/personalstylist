@@ -300,4 +300,5 @@ dialog::backdrop{background:var(--sombra)}
   .look{animation:in .3s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
   dialog[open]{animation:sobe .22s ease-out}@keyframes sobe{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
 }
-
+/* Observação da crítica: pergunta discreta abaixo do look */
+.lk-ap{margin:8px 0;padding:8px 10px;border-left:3px solid var(--line);font-size:14px}.lk-ap-t{margin:0 0 6px}.lk-ap-a{display:flex;gap:8px}

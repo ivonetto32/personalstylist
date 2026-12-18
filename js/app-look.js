@@ -625,12 +625,8 @@ Responda só com JSON neste formato:
         if(Object.keys(upd).length){try{await savePeca(p,upd);state.current.notas.push(p.code+" atualizada")}catch{state.current.avisos.push("Não foi possível salvar a correção de "+p.code+". Corrija na ficha da peça.")}}
       }
       const a=String(r.aprendizado||"").replace(/\s+/g," ").trim().slice(0,200);
-      if(a){
-        const {_id,...pf0}=state.perfil;const ap=[pf0.aprendizados,a].filter(Boolean).join("\n");
-        state.perfil={...pf0,kind:"perfil",aprendizados:ap};$("#pf-aprendizados").value=ap;
-        try{await state.col.doc("perfil").set(state.perfil);state.current.notas.push("Aprendi: "+a)}
-        catch{state.current.avisos.push("Não foi possível salvar o que aprendi ("+a+"). Se quiser, escreva em Meu estilo.")}
-      }
+      /* A observação só vai para Meu estilo com o toque em Guardar (desde 18/12/2026; antes era gravada sozinha); repetida não entra */
+      if(a&&!aprendizadoRepetido(a))state.current.aprendizado=a;
     }
     st.classList.add("hidden");renderLook();
     salvarDiag(diag);
@@ -788,8 +784,28 @@ function renderLook(){
   /* Avisos, lacuna e o que foi registrado ficam juntos, abaixo das fotos */
   const linhas=[...(c.avisos||[]),...(c.falta?["Lacuna no guarda-roupa: "+c.falta]:[])];
   if(linhas.length){const n=document.createElement("div");n.className="notice lk-notas";linhas.forEach(t=>{const d=document.createElement("div");d.textContent=t;n.append(d)});out.append(n)}
+  if(c.aprendizado)out.append(caixaAprendizado(c));
   out.append(barraLook(l));
 }
+/* Observação tirada da crítica: pergunta antes de guardar em Meu estilo (Vem das suas críticas aos looks) */
+const normAp=t=>semAcento(String(t||"")).toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+function aprendizadoRepetido(a){const n=normAp(a);return String((state.perfil&&state.perfil.aprendizados)||"").split("\n").some(x=>normAp(x)===n)}
+function caixaAprendizado(c){
+  const box=document.createElement("div");box.className="lk-ap";
+  const t=document.createElement("p");t.className="lk-ap-t";
+  if(c.aprendizadoResp){t.textContent=c.aprendizadoResp==="ok"?"Guardado em Meu estilo: "+c.aprendizado:c.aprendizadoResp;box.append(t);return box}
+  t.textContent="Guardar esta observação em Meu estilo? “"+c.aprendizado+"”";
+  const r=document.createElement("div");r.className="lk-ap-a";
+  const sim=document.createElement("button");sim.type="button";sim.className="btn sm";sim.textContent="Guardar";
+  const nao=document.createElement("button");nao.type="button";nao.className="btn ghost sm";nao.textContent="Não";
+  sim.onclick=async()=>{sim.disabled=nao.disabled=true;
+    try{if(!aprendizadoRepetido(c.aprendizado)){const pf=copiaPerfil();pf.aprendizados=[String(pf.aprendizados||"").trim(),c.aprendizado].filter(Boolean).join("\n");
+        await state.col.doc("perfil").set(pf);state.perfil=pf;if(!state.perfilDirty)fillPerfil()}
+      c.aprendizadoResp="ok"}
+    catch{c.aprendizadoResp="Não foi possível guardar. Se quiser, escreva em Meu estilo."}
+    if(state.current===c)renderLook()};
+  nao.onclick=()=>{c.aprendizado="";if(state.current===c)renderLook()};
+  r.append(sim,nao);box.append(t,r);return box}
 /* Cada combinação guarda todas as datas de uso em "usos" (usadoEm = a mais recente, para compatibilidade) */
 function usosDe(l){const u=(Array.isArray(l.usos)?l.usos:[]).filter(d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d));if(typeof l.usadoEm==="string"&&!u.includes(l.usadoEm))u.push(l.usadoEm);return uniq(u).sort()}
 function lookKey(pecas){return "look_"+[...pecas].sort().join("-")}
