@@ -92,7 +92,7 @@ Em "excluir" e "incluir", liste só os códigos que o pedido atual manda explici
     const plano=corrigirPlanoVg(lerPlanoVg(r).map(d=>({...d,pecas:d.pecas.filter(c=>pecas.includes(c))})),tipoVg,poolVg.filter(p=>pecas.includes(p.code))).filter(d=>d.pecas.length);
     if(!plano.length)throw{code:"vazio"};
     const semUso=incF.filter(c=>!plano.some(d=>d.pecas.includes(c)));
-    let faltas=String(r.faltas||"");if(semUso.length)faltas=(faltas?faltas+" ":"")+"Incluídas por ti, mas sem uso nos looks: "+semUso.join(", ")+".";
+    let faltas=String(r.faltas||"");if(semUso.length)faltas=(faltas?faltas+" ":"")+"Incluídas por você, mas sem uso nos looks: "+semUso.join(", ")+".";
     const feitas=v2.feitas||[];
     const retirar=[...new Set([...(v2.retirar||[]),...feitas.filter(c=>!pecas.includes(c))])].filter(c=>!pecas.includes(c));
     await saveViagem({pecas,plano,bagagem:bagAtual,dicas:String(r.dicas||v2.dicas||""),faltas,feitas:feitas.filter(c=>pecas.includes(c)),retirar,desatualizada:false,excluidas:exF,incluidas:incF,feedbacks:fb2,pecasPlano:pecas});
@@ -236,8 +236,11 @@ Responda só com JSON neste formato:
   $("#vg-montar").disabled=true;st.textContent="Montando a mala… pode levar até um minuto.";
   try{
     const ok=c=>!!byCode(c);
-    const tMin=(()=>{const m=/(-?\d+)/.exec(temp);return m?Number(m[1]):null})();
-    const climaR=temp&&tMin!=null?Array.from({length:dias},()=>({max:tMin,min:tMin-6,chuva:/chuv/i.test(temp)?70:0,sol:/sol/i.test(temp)})):climaDias;
+    /* Temperatura informada: "20 a 28" vale como mínima 20 e máxima 28; um número só vale como máxima, com mínima 6 graus abaixo
+       (desde 18/12/2026; antes, a faixa virava 20 de máxima) */
+    const nums=(temp.match(/-?\d+/g)||[]).map(Number);
+    const tMax=nums.length?Math.max(...nums):null,tMinI=nums.length>1?Math.min(...nums):(tMax!=null?tMax-6:null);
+    const climaR=temp&&tMax!=null?Array.from({length:dias},()=>({max:tMax,min:tMinI,chuva:/chuv/i.test(temp)?70:0,sol:/sol/i.test(temp)})):climaDias;
     const r=await malaConferida(st,usarIA,prompt,()=>Regras.montarMala({tipoVg,dias,prog,bag,incluidas:[],pool:poolVg,climaDias:climaR,semBlz:semBlzVg,destino:dest,hoje:today(),seed:Date.now()}),tipoVg,poolVg,semBlzVg,vgPararInicio(usarIA));vgPararFim();
     const plano=corrigirPlanoVg(lerPlanoVg(r),tipoVg,poolVg).filter(d=>d.pecas.length);
     const set=new Set((r.pecas||[]).filter(ok));plano.forEach(d=>d.pecas.forEach(c=>set.add(c)));
@@ -337,8 +340,8 @@ function renderViagem(){
     const grupo=(titulo,lista,fmt,desfazer)=>{if(!lista.length)return;const h=document.createElement("div");h.style.cssText="font-size:14px;margin-top:8px;font-weight:700";h.textContent=titulo;n.append(h);
       lista.forEach((x,i)=>{const r=document.createElement("div");r.style.cssText="font-size:14px;margin-top:2px";r.append(fmt(x,i));r.append(linkBtn("desfazer",()=>desfazer(x,i)));n.append(r)})};
     const nomeDe=c=>{const p=byCode(c);return c+(p?" — "+p.nome:"")};
-    grupo("Incluídas por ti (sempre vão na mala):",vInc,nomeDe,c=>saveViagem({incluidas:vInc.filter(x=>x!==c),desatualizada:true}));
-    grupo("Excluídas por ti (nunca voltam):",vEx,nomeDe,c=>saveViagem({excluidas:vEx.filter(x=>x!==c),desatualizada:true}));
+    grupo("Incluídas por você (sempre vão na mala):",vInc,nomeDe,c=>saveViagem({incluidas:vInc.filter(x=>x!==c),desatualizada:true}));
+    grupo("Excluídas por você (nunca voltam):",vEx,nomeDe,c=>saveViagem({excluidas:vEx.filter(x=>x!==c),desatualizada:true}));
     grupo("Pedidos feitos (em ordem; vale o mais recente):",vFb,(f,i)=>(i+1)+". “"+f.texto+"”",(f,i)=>saveViagem({feedbacks:vFb.filter((_,j)=>j!==i),desatualizada:true}));
     out.append(n);
   }

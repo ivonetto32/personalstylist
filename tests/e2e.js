@@ -147,6 +147,7 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.click("#salvarPerfil");await p.waitForFunction(()=>state.perfil&&!("dress" in state.perfil)&&!("estilo" in state.perfil));
     confere(await p.evaluate(()=>/Estilo: clássico/.test(state.perfil.sobre)&&!["dress","estilo","acessorios","biotipo","paleta","tendencias"].some(k=>k in state.perfil)),"Meu estilo: ao salvar, os campos antigos deixam de existir e nada se perde");
     confere(await p.isHidden("#pf-legado"),"Meu estilo: depois de salvar, o aviso some");
+    confere(/ainda não baixou nenhum backup/.test(await p.textContent("#bk-ultimo"))&&!(await p.isHidden("#bk-ultimo")),"backup: sem nenhum backup feito, o app avisa",await p.textContent("#bk-ultimo"));
     await p.click('nav button[data-tab="pecas"]');await p.waitForTimeout(500);
     const fotosOk=await p.evaluate(()=>[...document.querySelectorAll("#pecasGrid img")].filter(i=>i.complete&&i.naturalWidth>0).length);
     confere(fotosOk===28,"fotos restauradas aparecem (blob no IndexedDB)",String(fotosOk));
@@ -254,6 +255,10 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(cimaP(rp2)!==cimaP(rp),"Montar outro: troca a parte de cima ou a calça",cimaP(rp)+" vs "+cimaP(rp2));
     r2=await montar(p,{critica:"a C1 está na lavanderia"});
     confere(!cods(r2.principal).includes("C1"),"Ajustar: indisponível não entra");
+    /* Peça citada pelo código, sem IA (desde 18/12/2026): só é recusada quando o texto pede para tirar ou trocar */
+    const lc=await p.evaluate(()=>[["a C2 é azul-marinho"],["troca a C2"],["troca a C2 pela C3"],["inclui a P2"],["a C1 está na lavanderia"],["sem a C4"]].map(([t])=>{const r=Regras.lerCritica(t,null);return [t,r.recusadas.join(),r.indisponiveis.join()]}));
+    const espLc=[["","" ],["C2",""],["C2",""],["",""],["","C1"],["C4",""]];
+    confere(lc.every(([,rc,ind],i)=>rc===espLc[i][0]&&ind===espLc[i][1]),"sem IA: citar a peça pelo código só a recusa quando o texto pede para tirar ou trocar",JSON.stringify(lc));
     /* Gravação que falha (aparelho sem espaço, por exemplo): o app avisa em vez de calar */
     const falhaAo=ids=>p.evaluate(ids=>{const o=state.col.doc;window.__docOrig=o;state.col.doc=id=>{const d=o.call(state.col,id);return ids.includes(id)?{...d,set:async()=>{throw new Error("sem espaço")}}:d}},ids);
     const voltaDoc=()=>p.evaluate(()=>{state.col.doc=window.__docOrig});
@@ -264,6 +269,13 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>!document.querySelector("#pecaDlg").open);await voltaDoc();
     confere(/não foi possível atualizar a outra peça do terno/.test(await p.textContent("#addStatus")),"falha ao gravar: par do terno avisa",await p.textContent("#addStatus"));
     await p.evaluate(async()=>{await savePeca(byCode("K1"),{terno:""})});
+    /* Tocar fora (desde 18/12/2026): a ficha da peça não fecha nem perde o que foi digitado; a Ajuda fecha */
+    await p.evaluate(()=>openPeca(byCode("C3")));await p.fill("#pd-nome","Nome em edição");
+    await p.mouse.click(5,5);await p.waitForTimeout(200);
+    confere(await p.evaluate(()=>document.querySelector("#pecaDlg").open&&document.querySelector("#pd-nome").value==="Nome em edição"),"tocar fora: a ficha da peça continua aberta, com o que foi digitado");
+    await p.keyboard.press("Escape");await p.waitForFunction(()=>!document.querySelector("#pecaDlg").open);
+    await p.click("#helpBtn");await p.mouse.click(5,5);
+    confere(await p.waitForFunction(()=>!document.querySelector("#helpDlg").open,null,{timeout:3000}).then(()=>true,()=>false),"tocar fora: a Ajuda fecha");
     /* Usei hoje: as peças usadas descansam no mesmo dia */
     r=await montar(p,{pedido:"trabalho"});const usado=cods(r.principal);
     await p.click(".lk-bar .btn:not(.ghost)");await p.waitForFunction(()=>state.looks.some(l=>l.usadoEm===today()&&l.kind==="look"));
@@ -298,6 +310,15 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     /* Mala por regras */
     log.push("Mala por regras");
     await p.click('nav button[data-tab="viagem"]');
+    /* Temperatura em faixa (desde 18/12/2026): "20 a 28" vale mínima 20 e máxima 28; um número só vale como máxima */
+    for(const [tx,mx,mn] of [["20 a 28",28,20],["24",24,18]]){
+      await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-ida","");await p.fill("#vg-dias","2");await p.fill("#vg-temp",tx);await p.selectOption("#vg-tipo","lazer");
+      await p.click("#vg-montar");await p.waitForFunction(()=>state.viagem&&state.viagem.plano&&state.viagem.plano.length,null,{timeout:20000});
+      const cd=await p.evaluate(()=>state.viagem.climaDias);
+      confere(cd.length===2&&cd.every(d=>d.max===mx&&d.min===mn),"mala: temperatura \""+tx+"\" vale máxima "+mx+" e mínima "+mn,JSON.stringify(cd));
+      await p.evaluate(()=>apagarMala());await p.waitForFunction(()=>!state.viagem);
+    }
+    await p.fill("#vg-temp","");
     await p.fill("#vg-dest","Cidade Exemplo");await p.fill("#vg-ida",hojeIso(2));await p.fill("#vg-dias","3");
     await p.selectOption("#vg-tipo","trab_reun");await p.selectOption("#vg-bag","mao");await p.fill("#vg-prog","1 reunião");
     await p.click("#vg-montar");await p.waitForFunction(()=>state.viagem&&state.viagem.plano&&state.viagem.plano.length,null,{timeout:20000});
@@ -398,6 +419,16 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.click('#lookOut .lk-ap button:text-is("Não")');
     confere(await p.evaluate(()=>!/gravata vermelha/i.test(state.perfil.aprendizados||""))&&!/Guardar esta observação/.test(await p.textContent("#lookOut")),"observação: Não descarta sem gravar");
     await p.evaluate(async a=>{const pf=copiaPerfil();pf.aprendizados=a;await state.col.doc("perfil").set(pf);state.perfil=pf},apAntes);
+    /* Correção da ficha (desde 18/12/2026): a IA sugere, o app pergunta; só Guardar grava; Não descarta */
+    const corC3=await p.evaluate(()=>byCode("C3").cor);
+    filaIA=[{...lookAp(""),correcoes:[{code:"C3",cor:"azul-petróleo",formalidade:0,estacao:"",obs:""}]}];r=await montar(p,{critica:"a C3 é azul-petróleo"});
+    confere(await p.evaluate(c=>byCode("C3").cor===c,corC3)&&/Atualizar a ficha\? C3: cor azul-petróleo/.test(await p.textContent("#lookOut")),"correção da ficha: não grava sozinha e pergunta",await p.textContent("#lookOut"));
+    await p.click('#lookOut .lk-ap button:text-is("Guardar")');
+    confere(await p.waitForFunction(()=>byCode("C3").cor==="azul-petróleo",null,{timeout:5000}).then(()=>true,()=>false)&&/Fichas atualizadas: C3/.test(await p.textContent("#lookOut")),"correção da ficha: Guardar atualiza a peça e confirma");
+    filaIA=[{...lookAp(""),correcoes:[{code:"C3",cor:"",formalidade:2,estacao:"",obs:""}]}];r=await montar(p,{critica:"a C3 é mais casual"});
+    await p.click('#lookOut .lk-ap button:text-is("Não")');
+    confere(await p.evaluate(()=>Number(byCode("C3").formalidade)!==2)&&!/Atualizar a ficha/.test(await p.textContent("#lookOut")),"correção da ficha: Não descarta sem gravar");
+    await p.evaluate(async c=>{await savePeca(byCode("C3"),{cor:c})},corC3);await p.waitForFunction(c=>byCode("C3").cor===c,corC3);
     await limparHistorico(p);
     /* formato errado → mensagem, ver resposta, e botão de regras */
     filaIA=["isto não é json","nem isto"];
@@ -590,6 +621,17 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     const dl=p.waitForEvent("download");await p.click("#bk-exp");const d=await dl;const conteudo=fs.readFileSync(await d.path(),"utf8");
     confere(/^personal-stylist-backup-\d{4}-\d{2}-\d{2}\.json$/.test(d.suggestedFilename()),"backup: nome do arquivo",d.suggestedFilename());
     confere(!/sk-ant/.test(conteudo)&&!/"diagnostico"/.test(conteudo),"backup: sem chave e sem diagnóstico");
+    /* Backup grande sai em partes (desde 18/12/2026): com o limite baixo, o app baixa várias partes, e a restauração junta tudo */
+    await p.evaluate(()=>{BK_PARTE=6000});const partesBk=[];const ouvBk=d=>partesBk.push(d);p.on("download",ouvBk);
+    await p.click("#bk-exp");await p.waitForFunction(()=>/Ficou em \d+ arquivos/.test(document.querySelector("#bk-status").textContent),null,{timeout:60000});
+    await p.waitForTimeout(800);p.off("download",ouvBk);await p.evaluate(()=>{BK_PARTE=90*1024*1024});
+    const arqsP=[];for(const d of partesBk){const f=path.join(tmp,d.suggestedFilename());await d.saveAs(f);arqsP.push(f)}
+    confere(arqsP.length>1&&arqsP.every(f=>/parte-\d+-de-\d+\.json$/.test(f)),"backup grande: sai em partes",arqsP.length+" arquivos");
+    {const ctxP=await nav.newContext({serviceWorkers:"block"});await prepararRotas(ctxP,externos);const pP=await novaPagina(ctxP);
+      await pP.goto(URL_APP);await esperaPronto(pP);const nPc=await p.evaluate(()=>state.pieces.length);
+      await restaurarArquivos(pP,arqsP);await pP.waitForFunction(n=>state.pieces.length===n,nPc,{timeout:30000}).catch(()=>{});
+      confere(await pP.evaluate(n=>state.pieces.length===n&&state.pieces.every(x=>x.assetId),nPc),"backup grande: as partes restauram todas as peças",await pP.evaluate(()=>state.pieces.length)+" de "+nPc);
+      await ctxP.close()}
     const bk=JSON.parse(conteudo);confere(bk.app==="guarda-roupas"&&bk.versao===1&&Object.keys(bk.fotos).length===28,"backup: mesmo formato, com fotos");
     await p.evaluate(()=>IA.apagar());
     /* CSP: endereço fora da lista é bloqueado pelo navegador */
@@ -829,6 +871,12 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     await p.waitForFunction(()=>state.pieces.some(x=>x.nome==="Bolsa tiracolo"),null,{timeout:5000}).catch(()=>{});
     const eo2=enviadosOai[o0]||{corpo:{messages:[]}};const partesO=(eo2.corpo.messages.find(m=>m.role==="user")||{content:[]}).content;
     confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Bolsa tiracolo"&&x.cat==="L"))&&!eo2.corpo.response_format&&partesO.some(q=>q.type==="image_url"&&/^data:image\/(jpeg|png|webp);base64,/.test(q.image_url.url)),"ChatGPT: cadastro pelas fotos (foto como imagem, array aceito mesmo embrulhado)");
+    /* Texto antes da lista (desde 18/12/2026): "Aqui está o JSON: [...]" também é lido, e a peça não vai para Outros */
+    filaOai=["Claro! Aqui está o JSON pedido:\n[{\"categoria\":\"S\",\"nome\":\"Mocassim de couro\",\"cor\":\"marrom\",\"tecido\":\"couro\",\"estampa\":\"lisa\",\"detalhe\":\"\",\"formalidade\":3,\"estacao\":\"todas\",\"girar\":0}]\nSe precisar, ajusto."];
+    nO=await p.evaluate(()=>state.pieces.length);
+    await p.setInputFiles("#fileIn",[{name:"o2.png",mimeType:"image/png",buffer:png([120,70,40])}]);
+    await p.waitForFunction(n=>state.pieces.length===n+1&&/adicionada/.test(document.querySelector("#addStatus").textContent),nO,{timeout:15000}).catch(()=>{});
+    confere(await p.evaluate(()=>state.pieces.some(x=>x.nome==="Mocassim de couro"&&x.cat==="S")),"ChatGPT: cadastro lê a lista mesmo com texto antes e depois");
     /* Modelo que recusa o modo JSON: o app tira o ajuste e refaz */
     filaOai=[lookF];o0=enviadosOai.length;r=await montar(p,{pedido:"passeio"});
     confere(enviadosOai.length-o0===2&&!enviadosOai[o0+1].corpo.response_format&&cods(r.principal).length>0,"ChatGPT: modelo sem modo JSON → refaz sem ele");
@@ -902,6 +950,14 @@ const temCat=(l,c)=>cods(l).some(x=>x[0]===c);
     confere(/não é um backup válido/.test(await p.textContent("#bk-status")),"backup de outro app é recusado");
     await p.setInputFiles("#bk-file",[arquivo("proto-backup.json",'{"app":"guarda-roupas","versao":1,"exportadoEm":"x","docs":[{"id":"perfil","data":{"kind":"perfil","__proto__":{"x":1}}}]}')]);await p.waitForTimeout(300);
     confere(await p.evaluate(()=>({}).x===undefined),"__proto__ no backup não contamina objetos");
+    /* Código repetido na restauração (desde 18/12/2026): a peça do backup ganha código novo, e o look do backup acompanha */
+    await p.setInputFiles("#bk-file",[arquivo("colisao.json",{app:"guarda-roupas",versao:1,exportadoEm:"2026-12-10T10:00:00.000Z",docs:[
+      {id:"peca_outra_c1",data:{kind:"peca",code:"C1",cat:"C",nome:"Camisa de outro aparelho",cor:"verde",tecido:"algodão",estampa:"lisa",detalhe:"",obs:"",formalidade:3,estacao:"todas",tribunal:false,indisponivel:false,terno:"",criadoEm:"2026-12-01T10:00:00.000Z"}},
+      {id:"look_outro",data:{kind:"look",pecas:["C1","P1","S1"],ocasiao:"passeio",porque:"",criadoEm:"2026-12-01T10:00:00.000Z",usadoEm:"2026-12-01",favorito:false}}],fotos:{}})]);
+    await p.waitForSelector("#bk-status button.btn:not(.ghost)");await p.click("#bk-status button.btn:not(.ghost)");
+    await p.waitForFunction(()=>state.pieces.some(x=>x._id==="peca_outra_c1")&&state.looks.some(l=>l._id==="look_outro"),null,{timeout:10000});
+    const col=await p.evaluate(()=>{const nova=state.pieces.find(x=>x._id==="peca_outra_c1");const lk=state.looks.find(l=>l._id==="look_outro");return {cod:nova.code,pecas:lk.pecas,c1:byCode("C1")._id}});
+    confere(col.cod!=="C1"&&col.pecas.includes(col.cod)&&!col.pecas.includes("C1")&&col.c1!=="peca_outra_c1","restauração: código repetido muda, e o look do backup passa a citar o código novo",JSON.stringify(col));
     await ctx.close();
 
     /* ---------- 5b. Excluir peças repetidas ---------- */

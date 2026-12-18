@@ -333,6 +333,18 @@ const IA=(()=>{
   function lerJson(t){
     t=String(t||"").trim();const m=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(t);if(m)t=m[1].trim();
     try{const v=JSON.parse(t);if(v&&typeof v==="object")return v}catch{}
+    /* Texto antes ou depois do JSON ("Aqui está o JSON: [...]"), comum nas IAs sem modo JSON: usa o primeiro array ou objeto
+       completo que se deixa ler (desde 18/12/2026; antes, o lote inteiro do cadastro ia para Outros) */
+    /* Um trecho que não fecha (resposta cortada) encerra a busca; um trecho que fecha mas não se lê é pulado inteiro, sem olhar dentro */
+    for(let i=0;i<t.length;i++){if(t[i]!=="["&&t[i]!=="{")continue;
+      let d=0,str=false,es=false,fim=-1;
+      for(let k=i;k<t.length;k++){const c=t[k];
+        if(str){if(es)es=false;else if(c==="\\")es=true;else if(c==='"')str=false;continue}
+        if(c==='"')str=true;else if(c==="["||c==="{")d++;else if(c==="]"||c==="}"){d--;if(!d){fim=k;break}}}
+      if(fim<0)return undefined;
+      try{const v=JSON.parse(t.slice(i,fim+1));if(v&&typeof v==="object")return v}catch{}
+      i=fim;
+    }
     return undefined;
   }
   async function json(prompt,opts){

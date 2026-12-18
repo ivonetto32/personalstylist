@@ -3,6 +3,7 @@
 /* Backup: exporta todos os documentos do usuário (e, se marcado, as fotos em base64); a restauração valida o arquivo,
    reenvia as fotos que não existem mais aqui e regrava cada documento. Nada é apagado na restauração. */
 const BK_APP="guarda-roupas",BK_VER=1,BK_MAX=150*1024*1024;
+let BK_PARTE=90*1024*1024;/* acima disso, o backup sai em partes (abaixo do limite da restauração) */
 const BK_ID=/^[A-Za-z0-9_\-.~:@+]{1,200}$/,BK_IMG=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 function bkMsg(t){const s=$("#bk-status");s.textContent=t;s.classList.toggle("hidden",!t)}
 function blobParaDataUrl(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)})}
@@ -45,12 +46,22 @@ $("#bk-exp").onclick=async()=>{
   b.disabled=true;
   try{
     const {docs,fotos,falhas}=await montarBackup();
-    const arq=JSON.stringify({app:BK_APP,versao:BK_VER,exportadoEm:new Date().toISOString(),docs,fotos});
-    const em=new Date().toISOString();
-    baixarArquivo(`personal-stylist-backup-${today()}.json`,new Blob([arq],{type:"application/json"}));
+    const em=new Date().toISOString(),cab={app:BK_APP,versao:BK_VER,exportadoEm:em};
+    const arq=JSON.stringify({...cab,docs,fotos});
+    let nPartes=1;
+    if(arq.length<=BK_PARTE)baixarArquivo(`personal-stylist-backup-${today()}.json`,new Blob([arq],{type:"application/json"}));
+    else{
+      /* Backup grande (desde 18/12/2026): em partes que a restauração aceita; a parte 1 leva os registros, as outras as fotos */
+      const grupos=[[]];let tam=JSON.stringify(docs).length;
+      Object.keys(fotos).forEach(k=>{const t=fotos[k].length+k.length+8;if(tam+t>BK_PARTE&&grupos[grupos.length-1].length){grupos.push([]);tam=0}grupos[grupos.length-1].push(k);tam+=t});
+      nPartes=grupos.length;if(nPartes>BK_MAX_PARTES)throw new Error("partes");
+      for(let i=0;i<nPartes;i++){const f={};grupos[i].forEach(k=>f[k]=fotos[k]);
+        baixarArquivo(`personal-stylist-backup-${today()}-parte-${i+1}-de-${nPartes}.json`,new Blob([JSON.stringify({...cab,parte:i+1,partes:nPartes,docs:i?[]:docs,fotos:f})],{type:"application/json"}));
+        await new Promise(r=>setTimeout(r,400))}
+    }
     const info={kind:"backup_info",em};state.backupInfo=info;renderBackupInfo();
     try{await state.col.doc("backup_info").set(info)}catch{}
-    bkMsg(`Backup salvo no aparelho: ${resumoBackup(docs,fotos,falhas)}. Guarde o arquivo num lugar seguro.`);
+    bkMsg(`Backup salvo no aparelho: ${resumoBackup(docs,fotos,falhas)}.`+(nPartes>1?` Ficou em ${nPartes} arquivos, por causa do tamanho: guarde todos juntos e, para restaurar, escolha todos de uma vez.`:" Guarde o arquivo num lugar seguro."));
   }catch(e){bkMsg("Não foi possível gerar o backup. Tente de novo (se o aparelho estiver sem espaço, desmarque Incluir as fotos).")}
   finally{b.disabled=false}
 };
@@ -61,7 +72,10 @@ function baixarArquivo(nome,blob){const u=URL.createObjectURL(blob);const a=docu
 const BK_MAX_PARTES=120;
 function renderBackupInfo(){
   const el=$("#bk-ultimo"),bi=state.backupInfo;el.textContent="";
-  if(!bi||typeof bi.em!=="string"||isNaN(new Date(bi.em))){el.classList.add("hidden");return}
+  if(!bi||typeof bi.em!=="string"||isNaN(new Date(bi.em))){
+    /* Sem nenhum backup (desde 18/12/2026; antes o aviso só vinha depois do primeiro) */
+    if(state.pieces&&state.pieces.length){el.textContent="Você ainda não baixou nenhum backup. Seus dados ficam só neste aparelho: baixe um backup e guarde num lugar seguro.";el.classList.remove("hidden")}
+    else el.classList.add("hidden");return}
   const dias=Math.floor((Date.now()-new Date(bi.em))/864e5);
   el.textContent=`Último backup baixado: ${fmtHora(bi.em)}`+(dias>=30?` (há ${dias} dias; convém fazer outro)`:"")+".";
   el.classList.remove("hidden");
@@ -143,15 +157,28 @@ async function restaurar(docs,fotos){
   const lb=$("#bk-impBtn");lb.classList.add("busy");let ok=0,semFoto=0,recusados=0;const falhas=[],renomeadas=[];
   try{
     const taken=[];
+    /* 1ª passada: os códigos das peças. Código já usado aqui por outra peça: a restaurada ganha um código novo (nunca dois iguais),
+       e os looks, a mala, o terno, as sugestões e a revisão que vieram no backup passam a citar o código novo (desde 18/12/2026) */
+    const mapa={},corpos=new Map();
+    docs.forEach(d=>{const c=docRestauravel(d);corpos.set(d,c);if(!c||c.kind!=="peca")return;
+      const outra=state.pieces.find(p=>p.code===c.code&&p._id!==d.id);
+      if(outra||taken.includes(c.code)){const novo=nextCode(c.cat,taken);renomeadas.push(c.code+" → "+novo);mapa[c.code]=novo;c.code=novo}
+      taken.push(c.code)});
+    const m=c=>typeof c==="string"&&mapa[c]?mapa[c]:c,ml=a=>Array.isArray(a)?a.map(m):a;
+    function remapear(v){
+      if(v.kind==="peca"){if(v.terno)v.terno=m(v.terno)}
+      else if(v.kind==="look"||v.kind==="fora_hoje")v.pecas=ml(v.pecas);
+      else if(v.kind==="viagem"){["pecas","feitas","excluidas","incluidas","pecasPlano","retirar"].forEach(k=>{if(v[k])v[k]=ml(v[k])});if(Array.isArray(v.plano))v.plano.forEach(x=>{x.pecas=ml(x.pecas)})}
+      else if(v.kind==="sugestoes")v.lista.forEach(x=>{["pecas","principal","alternativa"].forEach(k=>{if(x[k])x[k]=ml(x[k])})});
+      else if(v.kind==="pedido"){if(v.recusadas)v.recusadas=ml(v.recusadas)}
+      else if(v.kind==="tendencia_rev"){v.pecas.forEach(x=>{x.code=m(x.code)});if(v.dispensadas)v.dispensadas=ml(v.dispensadas)}
+      return v}
     for(let i=0;i<docs.length;i++){
       const d=docs[i];bkMsg(`Restaurando ${i+1} de ${docs.length}…`);
-      let corpo=docRestauravel(d);if(!corpo){recusados++;continue}
+      let corpo=corpos.get(d);if(!corpo){recusados++;continue}
+      corpo=remapear(corpo);
       try{
         if(corpo.kind==="peca"){
-          /* Código já usado aqui por outra peça: a restaurada ganha um código novo (nunca dois iguais) */
-          const outra=state.pieces.find(p=>p.code===corpo.code&&p._id!==d.id);
-          if(outra||taken.includes(corpo.code)){const novo=nextCode(corpo.cat,taken);renomeadas.push(corpo.code+" → "+novo);corpo={...corpo,code:novo,terno:""}}
-          taken.push(corpo.code);
           if(typeof corpo.assetId==="string"&&!(await imagemExiste(corpo.assetId))){
             const u=fotos[corpo.assetId];
             if(typeof u==="string"&&BK_IMG.test(u)&&state.assets){const bl=dataUrlParaBlob(u);const up=await state.assets.upload(bl,{id:corpo.assetId});corpo.assetId=up.id}else semFoto++;

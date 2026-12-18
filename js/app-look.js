@@ -616,14 +616,17 @@ Responda só com JSON neste formato:
       }
       /* Correções só nas peças que a crítica cita ou que estavam no look criticado; textos curtos e estação entre as opções */
       const alvoCorr=new Set([...codigosNoTexto(critica),...(lookAnterior?[...(lookAnterior.principal?.pecas||[]),...(lookAnterior.alternativa?.pecas||[])]:[])]);
+      /* Correções das fichas sugeridas pela IA: só são gravadas com o toque em Guardar (desde 18/12/2026; antes eram gravadas sozinhas) */
+      const corrs=[];
       for(const c of (Array.isArray(r.correcoes)?r.correcoes:[])){
         const p=byCode(c&&c.code);if(!p||ind.includes(p.code)||!alvoCorr.has(p.code))continue;const upd={};
-        if(c.cor)upd.cor=String(c.cor).slice(0,100);
-        const f=Number(c.formalidade);if(f>=1&&f<=5)upd.formalidade=f;
-        if(ESTACOES.includes(c.estacao))upd.estacao=c.estacao;
-        if(c.obs)upd.obs=[p.obs,String(c.obs).slice(0,100)].filter(Boolean).join("; ").slice(0,500);
-        if(Object.keys(upd).length){try{await savePeca(p,upd);state.current.notas.push(p.code+" atualizada")}catch{state.current.avisos.push("Não foi possível salvar a correção de "+p.code+". Corrija na ficha da peça.")}}
+        if(c.cor&&String(c.cor).trim()!==String(p.cor||"").trim())upd.cor=String(c.cor).trim().slice(0,100);
+        const f=Number(c.formalidade);if(f>=1&&f<=5&&f!==Number(p.formalidade))upd.formalidade=f;
+        if(ESTACOES.includes(c.estacao)&&c.estacao!==p.estacao)upd.estacao=c.estacao;
+        if(c.obs)upd.obs=String(c.obs).trim().slice(0,100);
+        if(Object.keys(upd).length)corrs.push({code:p.code,upd});
       }
+      if(corrs.length)state.current.correcoes=corrs;
       const a=String(r.aprendizado||"").replace(/\s+/g," ").trim().slice(0,200);
       /* A observação só vai para Meu estilo com o toque em Guardar (desde 18/12/2026; antes era gravada sozinha); repetida não entra */
       if(a&&!aprendizadoRepetido(a))state.current.aprendizado=a;
@@ -784,9 +787,27 @@ function renderLook(){
   /* Avisos, lacuna e o que foi registrado ficam juntos, abaixo das fotos */
   const linhas=[...(c.avisos||[]),...(c.falta?["Lacuna no guarda-roupa: "+c.falta]:[])];
   if(linhas.length){const n=document.createElement("div");n.className="notice lk-notas";linhas.forEach(t=>{const d=document.createElement("div");d.textContent=t;n.append(d)});out.append(n)}
+  if(c.correcoes&&c.correcoes.length)out.append(caixaCorrecoes(c));
   if(c.aprendizado)out.append(caixaAprendizado(c));
   out.append(barraLook(l));
 }
+/* Correções das fichas tiradas da crítica: pergunta antes de gravar (a observação entra no fim da que a peça já tem) */
+function caixaCorrecoes(c){
+  const box=document.createElement("div");box.className="lk-ap";const t=document.createElement("p");t.className="lk-ap-t";
+  const desc=x=>x.code+": "+[x.upd.cor?"cor "+x.upd.cor:"",x.upd.formalidade?"formalidade "+x.upd.formalidade:"",x.upd.estacao?"estação "+x.upd.estacao:"",x.upd.obs?"observação “"+x.upd.obs+"”":""].filter(Boolean).join(", ");
+  if(c.correcoesResp){t.textContent=c.correcoesResp;box.append(t);return box}
+  t.textContent="Atualizar "+(c.correcoes.length>1?"as fichas":"a ficha")+"? "+c.correcoes.map(desc).join("; ");
+  const r=document.createElement("div");r.className="lk-ap-a";
+  const sim=document.createElement("button");sim.type="button";sim.className="btn sm";sim.textContent="Guardar";
+  const nao=document.createElement("button");nao.type="button";nao.className="btn ghost sm";nao.textContent="Não";
+  sim.onclick=async()=>{sim.disabled=nao.disabled=true;const falhas=[];
+    for(const x of c.correcoes){const p=byCode(x.code);if(!p)continue;const upd={...x.upd};
+      if(upd.obs)upd.obs=[p.obs,upd.obs].filter(Boolean).join("; ").slice(0,500);
+      try{await savePeca(p,upd)}catch{falhas.push(x.code)}}
+    c.correcoesResp=falhas.length?"Não foi possível atualizar "+falhas.join(", ")+". Corrija na ficha da peça.":"Fichas atualizadas: "+c.correcoes.map(x=>x.code).join(", ")+".";
+    if(state.current===c)renderLook()};
+  nao.onclick=()=>{c.correcoes=[];if(state.current===c)renderLook()};
+  r.append(sim,nao);box.append(t,r);return box}
 /* Observação tirada da crítica: pergunta antes de guardar em Meu estilo (Vem das suas críticas aos looks) */
 const normAp=t=>semAcento(String(t||"")).toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
 function aprendizadoRepetido(a){const n=normAp(a);return String((state.perfil&&state.perfil.aprendizados)||"").split("\n").some(x=>normAp(x)===n)}

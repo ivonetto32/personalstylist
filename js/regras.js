@@ -209,7 +209,13 @@ const Regras=(()=>{
     const t=String(critica||""),s=semAcento(t),out={recusadas:[],indisponiveis:[],tipos:[],delta:0,aprendizado:"",trocar:new Set()};
     if(!t)return out;
     const ind=PALAVRA_IND.test(s);
-    codigosNoTexto(t).forEach(c=>{const p=H.byCode(c);if(p)(ind?out.indisponiveis:out.recusadas).push(p.code)});
+    /* Peça citada pelo código: indisponível (lavanderia…), recusada só quando o texto pede para tirar ou trocar; descrever a peça
+       ("a C07 é azul-marinho") ou pedir para incluí-la não a recusa, e a que vem depois de "pela"/"por" ("troca a C3 pela C5") é a desejada
+       (desde 18/12/2026; antes, toda peça citada era recusada) */
+    const RE_RECUSA=/\btir|\bsem\b|troc|nao quer|nao gost|nao curt|outr[ao]\b|\bmud|evit|nunca|odeio|detesto|\bfora\b|nao us/;
+    const partes=s.split(/\b(?:pel[ao]|por)\b/),pedeTirar=RE_RECUSA.test(partes[0]);
+    const desejadas=new Set(codigosNoTexto(partes.slice(1).join(" ")));
+    codigosNoTexto(t).forEach(c=>{const p=H.byCode(c);if(!p)return;if(ind)out.indisponiveis.push(p.code);else if(pedeTirar&&!desejadas.has(c))out.recusadas.push(p.code)});
     if(/mais formal|muito casual|informal demais|casual demais|mais arrumad|mais elegante/.test(s))out.delta=1;
     if(/menos formal|mais casual|muito formal|formal demais|mais despojad|mais leve|mais simples/.test(s))out.delta=-1;
     /* "troca a camisa", "outra calça", "não gostei do sapato": troca a peça daquele tipo no look atual */

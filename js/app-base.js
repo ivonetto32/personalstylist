@@ -100,8 +100,10 @@ TABS.forEach(b=>{
 });
 $("#helpBtn").onclick=()=>$("#helpDlg").showModal();
 $("#helpClose").onclick=()=>$("#helpDlg").close();
-/* Janelas fecham tocando fora delas (Esc já fecha) */
-document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{if(e.target===d)d.close()}));
+/* Só a Ajuda, que é só leitura, fecha tocando fora dela (desde 18/12/2026: a ficha da peça e as Configurações perdiam o que
+   estava sendo digitado). A escolha do guarda-roupa na primeira abertura também não fecha com Esc ou com o voltar do celular. */
+$("#helpDlg").addEventListener("click",e=>{if(e.target===$("#helpDlg"))$("#helpDlg").close()});
+$("#modoDlg").addEventListener("cancel",e=>e.preventDefault());
 /* Altura do cabeçalho, para a busca e os filtros de Peças ficarem logo abaixo dele ao rolar */
 try{const hd=document.querySelector("header");new ResizeObserver(()=>document.documentElement.style.setProperty("--hdr",hd.offsetHeight+"px")).observe(hd)}catch{}
 /* Tema: automático (segue o aparelho), claro ou escuro; só a preferência fica neste aparelho */
