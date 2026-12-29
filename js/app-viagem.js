@@ -1,152 +1,43 @@
-/* Aba Viagem: mala, revisão e ajuste da mala */
+/* Aba Viagem: a mala na tela, com ou sem IA, e a montagem por regras (formulário).
+   Com a IA ativa, quem pede a mala é a conversa (app-conversa.js), e ela vem por ocasião (modelo "ocasioes");
+   por regras, vem um look por dia. */
 
-/* Revisão da mala: rever looks com a mala atual, ou ajustar a mala a partir de um pedido */
+/* Por regras: refaz os looks com a mala atual, ou ajusta a mala (entende só peças citadas pelo código: "sem a C03", "inclui a P02") */
 let vgBusy=false;
-/* Parar (desde 18/12/2026): Montar mala, Ajustar mala e Rever looks podem ser interrompidos enquanto a IA responde, como o Montar look */
-let vgCtl=null;
-function vgPararInicio(usarIA){vgCtl=new AbortController();$("#vg-parar-row").classList.toggle("hidden",!usarIA);return vgCtl.signal}
-function vgPararFim(){vgCtl=null;$("#vg-parar-row").classList.add("hidden")}
-$("#vg-parar").onclick=()=>{if(vgCtl)vgCtl.abort()};
 async function replanMala(modo,critica){
-  const v=state.viagem;const st=$("#vg-status");
-  if(!v||!v.pecas)return;
-  st.classList.remove("hidden");
-  const usarIA=IA.ativa();
-  if(vgBusy)return;vgBusy=true;
-  const pf=state.perfil;
-  const bagAtual=$("#vg-bag").value||v.bagagem||"";
-  const ex=v.excluidas||[],inc=v.incluidas||[];
-  const fbNovo=modo==="ajustar"?[...(v.feedbacks||[]),{texto:critica,data:today()}]:(v.feedbacks||[]);
-  const base=v.pecasPlano||v.pecas;
-  const tirou=base.filter(c=>!v.pecas.includes(c)),colocou=v.pecas.filter(c=>!base.includes(c));
-  const escolhas=`ESCOLHAS DELE NESTA VIAGEM (obrigatórias)
-Peças que ele incluiu (devem ficar na mala e aparecer em pelo menos um look): ${inc.join(", ")||"nenhuma"}
-Peças que ele excluiu (nunca use): ${ex.join(", ")||"nenhuma"}
-Mudanças feitas por ele desde os looks atuais: ${tirou.length?"tirou "+tirou.join(", "):""}${tirou.length&&colocou.length?"; ":""}${colocou.length?"colocou "+colocou.join(", "):""}${!tirou.length&&!colocou.length?"nenhuma":""}
-
-HISTÓRICO DE PEDIDOS DESTA VIAGEM (em ordem; respeite todos; se dois conflitarem, vale o mais recente)
-${fbNovo.map((f,i)=>(i+1)+". "+f.texto+(modo==="ajustar"&&i===fbNovo.length-1?" (pedido atual)":"")).join("\n")||"nenhum"}
-`;
-  const invMala=v.pecas.map(byCode).filter(Boolean).map(invLine).join("\n");
-  const tipoVg=TIPOS_VG[v.tipo]?v.tipo:"lazer",semBlzVg=RE_SEM_BLZ.test((v.prog||"")+" "+fbNovo.map(f=>f.texto).join(" "));
-  const invResto=state.pieces.filter(p=>!p.indisponivel&&!v.pecas.includes(p.code)&&!ex.includes(p.code)).map(invLine).join("\n");
-  const clima=v.temp?v.temp+" (informado por ele)":((v.previsao||[]).length?"previsão por dia:\n"+v.previsao.join("\n"):"use o clima típico do destino");
-  const planoTxt=(v.plano||[]).map(d=>d.titulo+": "+d.pecas.join(", ")).join("\n")||"-";
-  const tarefa=modo==="rever"
-    ?"Tarefa: REVER OS LOOKS. Use SOMENTE as peças da MALA ATUAL; não acrescente nem retire peças. Refaça um look por dia ou compromisso, com boas combinações. Se faltar algo para algum compromisso, explique em \"faltas\" (senão deixe vazio). Em \"pecas\", repita a lista da mala."
-    :"Tarefa: AJUSTAR A MALA conforme o pedido dele: \""+critica+"\". Parta da mala atual: faça o que ele pediu, retire o que deixou de fazer sentido, acrescente do restante do guarda-roupa o que for preciso para manter as combinações e mantenha a mala enxuta. Se ele disser que uma peça está indisponível, não a use. Refaça os looks de cada dia. Em \"pecas\", liste a mala completa resultante. Se ainda faltar algo, explique em \"faltas\".";
-  const prompt=`Você é o assessor de moda pessoal de um homem e está cuidando da mala de uma viagem. Cite peças só pelo código.
-
-${perfilTxt()}
-
-VIAGEM
-Destino: ${v.destino}
-Data de ida: ${v.ida||"não informada"}
-Dias: ${v.dias}
-Programação: ${v.prog||"não informada"}
-Bagagem: ${BAG[bagAtual]||"não informada"} (as regras da bagagem prevalecem sobre as regras gerais)
-${regrasViagemTxt(tipoVg,semBlzVg)}${regraTerno()}
-Clima: ${clima}
-
-LOOKS ATUAIS
-${planoTxt}
-
-${escolhas}
-MALA ATUAL ${COLUNAS_INV}
-${invMala}
-${modo==="ajustar"?"\nRESTANTE DO GUARDA-ROUPA (pode acrescentar daqui)\n"+invResto+"\n":""}
-${fem()?REGRA_MALA_F:""}Regras gerais: todo look com calça de passantes leva cinto da cor do sapato; se houver relógio na mala, ele entra em todos os looks; óculos de sol nos dias de sol ao ar livre; no máximo 3 pares de sapatos; em calor ou praia, use bermudas (categoria B). ${TXT_CALOR.replace("Com máxima","Nos dias com máxima")}${fem()?"":" "+TXT_SAPATO}
-${tarefa}
-${comoUsarTxt()}
-Responda só com JSON:
-{"pecas":["..."],"dias":[{"titulo":"Dia 1 — reunião","tipo":"terno","pecas":["..."],"porque":"como usar, em uma frase curta"}],"dicas":"","faltas":"","excluir":[],"incluir":[]}
-Em "excluir" e "incluir", liste só os códigos que o pedido atual manda explicitamente tirar ou colocar (senão, listas vazias).`;
-  st.textContent=modo==="rever"?"Revendo os looks com a mala atual…":"Ajustando a mala… pode levar até um minuto.";
+  const v=malaAtual(),st=$("#vg-status");if(!v||vgBusy)return;vgBusy=true;
   try{
-    /* Peças que podiam entrar: só a mala (rever) ou a mala e o restante do guarda-roupa (ajustar) */
-    const poolVg=state.pieces.filter(p=>modo==="ajustar"?!p.indisponivel&&!ex.includes(p.code):v.pecas.includes(p.code));
-    /* Sem chave: as regras refazem os looks; no ajuste, entendem só peças citadas pelo código ("sem a C03", "inclui a P02") */
-    const porRegrasVg=()=>{
-      let pool=poolVg,incR=[...inc];const rEx=[],rInc=[];
-      if(modo==="ajustar"){const crit=Regras.lerCritica(critica,{});
-        const citados=uniq(codigosNoTexto(critica).filter(c=>!!byCode(c)));
-        const tirar=new Set([...crit.indisponiveis,...crit.recusadas]);
-        citados.forEach(c=>{if(tirar.has(c))rEx.push(c);else if(/inclu|coloc|lev|acrescent|bot/i.test(critica))rInc.push(c)});
-        pool=pool.filter(p=>!rEx.includes(p.code));incR=uniq([...incR,...rInc])}
-      const climaDias=(v.climaDias||[]);
-      const m=Regras.montarMala({tipoVg,dias:v.dias,prog:v.prog,bag:bagAtual,incluidas:modo==="rever"?[]:incR.filter(c=>pool.some(p=>p.code===c)),pool,climaDias,semBlz:semBlzVg,destino:v.destino,hoje:today(),seed:Date.now()});
-      return {...m,excluir:rEx,incluir:rInc,faltas:modo==="ajustar"&&!rEx.length&&!rInc.length?"Sem a IA, o ajuste só entende peças citadas pelo código (por exemplo: sem a C03; inclui a P02). Os looks foram refeitos.":""}};
-    const r=await malaConferida(st,usarIA,prompt,porRegrasVg,tipoVg,poolVg,semBlzVg,vgPararInicio(usarIA));vgPararFim();
-    /* Parte da mala como está agora: o que ele marcou ou tirou enquanto o assessor respondia vale; mala apagada ou trocada não volta */
-    const v2=state.viagem;
-    if(!v2||!Array.isArray(v2.pecas)||(v2.criadoEm||"")!==(v.criadoEm||"")||v2.destino!==v.destino){st.textContent="A mala mudou enquanto o assessor respondia. Nada foi alterado.";return}
-    const ex2=v2.excluidas||[],inc2=v2.incluidas||[];
-    const fb2=modo==="ajustar"?[...(v2.feedbacks||[]),{texto:critica,data:today()}]:(v2.feedbacks||[]);
-    const ok=c=>!!byCode(c);
-    const rEx=modo==="ajustar"?(r.excluir||[]).filter(ok):[],rInc=modo==="ajustar"?(r.incluir||[]).filter(ok):[];
-    const exF=uniq([...ex2.filter(c=>!rInc.includes(c)),...rEx]),incF=uniq([...inc2.filter(c=>!rEx.includes(c)),...rInc]);
-    let pecas;
-    if(modo==="rever")pecas=[...v2.pecas];
-    else{const s=new Set((r.pecas||[]).filter(ok));(r.dias||[]).forEach(d=>(d.pecas||[]).filter(ok).forEach(c=>s.add(c)));pecas=s.size?[...s]:[...v2.pecas]}
-    pecas=sortCodes(uniq([...pecas.filter(c=>!exF.includes(c)),...incF]));
-    const plano=corrigirPlanoVg(lerPlanoVg(r).map(d=>({...d,pecas:d.pecas.filter(c=>pecas.includes(c))})),tipoVg,poolVg.filter(p=>pecas.includes(p.code))).filter(d=>d.pecas.length);
+    const ajustar=modo==="ajustar",tipoVg=TIPOS_VG[v.tipo]?v.tipo:"lazer";
+    const semBlz=RE_SEM_BLZ.test((v.prog||"")+" "+[...listaDe(v.feedbacks).map(f=>f.texto),critica||""].join(" "));
+    const rEx=[],rInc=[];
+    if(ajustar){const crit=Regras.lerCritica(critica,{}),tirar=new Set([...crit.indisponiveis,...crit.recusadas]);
+      uniq(codigosNoTexto(critica).filter(c=>!!byCode(c))).forEach(c=>{if(tirar.has(c))rEx.push(c);else if(/inclu|coloc|lev|acrescent|bot/i.test(critica))rInc.push(c)})}
+    const exF=uniq([...v.excluidas.filter(c=>!rInc.includes(c)),...rEx]),incF=uniq([...v.incluidas.filter(c=>!rEx.includes(c)),...rInc]);
+    const pool=state.pieces.filter(p=>ajustar?!p.indisponivel&&!exF.includes(p.code):v.pecas.includes(p.code));
+    const r=Regras.montarMala({tipoVg,dias:v.dias,prog:v.prog,bag:v.bagagem||"",incluidas:ajustar?incF.filter(c=>pool.some(p=>p.code===c)):[],pool,climaDias:v.climaDias||[],semBlz,destino:v.destino,hoje:today(),seed:Date.now()});
+    const pecas=sortCodes(ajustar?uniq([...r.pecas.filter(c=>!exF.includes(c)),...incF]):v.pecas);
+    const plano=corrigirPlanoVg(lerPlanoVg(r).map(d=>({...d,pecas:d.pecas.filter(c=>pecas.includes(c))})),tipoVg,pool.filter(p=>pecas.includes(p.code))).filter(d=>d.pecas.length);
     if(!plano.length)throw{code:"vazio"};
     const semUso=incF.filter(c=>!plano.some(d=>d.pecas.includes(c)));
-    let faltas=String(r.faltas||"");if(semUso.length)faltas=(faltas?faltas+" ":"")+"Incluídas por você, mas sem uso nos looks: "+semUso.join(", ")+".";
-    const feitas=v2.feitas||[];
-    const retirar=[...new Set([...(v2.retirar||[]),...feitas.filter(c=>!pecas.includes(c))])].filter(c=>!pecas.includes(c));
-    await saveViagem({pecas,plano,bagagem:bagAtual,dicas:String(r.dicas||v2.dicas||""),faltas,feitas:feitas.filter(c=>pecas.includes(c)),retirar,desatualizada:false,excluidas:exF,incluidas:incF,feedbacks:fb2,pecasPlano:pecas});
-    if(modo==="ajustar"){const t=$("#vg-ajuste");if(t)t.value=""}
-    st.classList.add("hidden");
-  }catch(e){
-    if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta do assessor veio num formato que o app não conseguiu ler. Tente de novo.");
-    else{st.textContent=msgErroIA(e,"Não foi possível revisar a mala agora. Tente de novo.");
-      if(usarIA&&e&&e.code!=="cancelled")botaoRegras(st,()=>replanMala(modo,critica),true)}
-  }finally{vgBusy=false;vgPararFim()}
+    const faltas=[ajustar&&!rEx.length&&!rInc.length?"Sem a IA, o ajuste só entende peças citadas pelo código (por exemplo: sem a C03; inclui a P02). Os looks foram refeitos.":"",semUso.length?"Incluídas por você, mas sem uso nos looks: "+semUso.join(", ")+".":""].filter(Boolean).join(" ");
+    const w={...v,modelo:"",porRegras:true,plano,excluidas:exF,incluidas:incF,faltas,feedbacks:ajustar?[...listaDe(v.feedbacks),{texto:critica,data:today()}].slice(-20):listaDe(v.feedbacks)};
+    const nos=plano.flatMap(d=>d.pecas);w.avulsas=pecas.filter(c=>!nos.includes(c));
+    if(ajustar){const t=$("#vg-ajuste");if(t)t.value=""}
+    st.classList.add("hidden");await mudarMala(w,true);
+  }catch(e){st.classList.remove("hidden");st.textContent="Não foi possível refazer os looks com as peças disponíveis.";if(!e||e.code!=="vazio")console.error(e)}
+  finally{vgBusy=false}
 }
 
 /* Mala lida do banco: listas fora do formato viram listas vazias, para um registro estranho não derrubar a tela */
 function normViagem(v){const L=a=>Array.isArray(a)?a:[];const o={...v};
-  ["pecas","feitas","excluidas","incluidas","pecasPlano","retirar","previsao"].forEach(k=>{if(o[k]!=null)o[k]=L(o[k]).filter(x=>typeof x==="string")});
-  o.plano=L(o.plano).filter(x=>x&&typeof x==="object").map(x=>({...x,pecas:L(x.pecas).filter(c=>typeof c==="string")}));
+  ["pecas","feitas","excluidas","incluidas","pecasPlano","retirar","previsao","avulsas"].forEach(k=>{if(o[k]!=null)o[k]=L(o[k]).filter(x=>typeof x==="string")});
+  o.plano=L(o.plano).filter(x=>x&&typeof x==="object").map(x=>({...x,id:textoDe(x.id,20),porque:textoDe(x.porque,600),ressalva:textoDe(x.ressalva,600),aviso:textoDe(x.aviso,400),titulo:textoDe(x.titulo,120)||"Look",tipo:TIPOS_LOOK.includes(x.tipo)?x.tipo:"lazer",pecas:L(x.pecas).filter(c=>typeof c==="string")}));
   o.feedbacks=L(o.feedbacks).filter(f=>f&&typeof f.texto==="string");return o}
-/* Tipos de viagem */
+/* Tipos de viagem e de look da viagem */
+const TIPOS_LOOK=["lazer","trabalho","terno"];
 const TIPOS_VG={lazer:"Lazer",trab:"Trabalho, expediente comum",trab_reun:"Trabalho, com reuniões ou eventos"};
-/* Confere um look da viagem pelas regras; pool = peças que podiam entrar */
-function problemasLookVg(codes,tipo,pool,semBlz){
-  const ps=codes.map(byCode).filter(Boolean),msgs=[],trab=tipo==="trabalho"||tipo==="terno";
-  calcaSemPaleto(codes).forEach(c=>msgs.push(c+" é calça de terno e só vai com o paletó "+byCode(c).terno));
-  const nt=trab?ps.filter(p=>!okTribP(p)).map(p=>p.code):[];
-  if(nt.length)msgs.push("peças não marcadas para o trabalho num look de trabalho: "+nt.join(", "));
-  if(!fem()&&trab&&!semBlz&&pool.some(p=>ehBlazer(p)&&okTribP(p))&&!ps.some(ehBlazer))msgs.push("look de trabalho sem blazer");
-  if(tipo==="terno"&&!fem()){
-    const temPar=pool.some(p=>p.cat==="K"&&p.terno&&okTribP(p)&&pool.some(q=>q.code===p.terno));
-    if(temPar&&!ps.some(p=>p.cat==="P"&&p.terno&&codes.includes(p.terno)))msgs.push("dia de terno sem terno completo");
-  }
-  if(trab&&pool.some(p=>ehGravata(p)&&okTribP(p))&&!ps.some(ehGravata))msgs.push(tipo==="terno"?"dia de terno sem gravata":"look de trabalho sem gravata (todo look de trabalho leva uma, ao menos para levar junto)");
-  return {msgs,nt}}
-/* Confere o plano inteiro da viagem; devolve as mensagens para a nova tentativa */
-/* Dias do plano da mala (da IA ou das regras), conferidos: tipo da lista e só peças que existem */
+/* Dias do plano da mala por regras, conferidos: tipo da lista e só peças que existem */
 function lerPlanoVg(r){return (Array.isArray(r.dias)?r.dias:[]).map(d=>({titulo:String(d.titulo||""),tipo:["trabalho","terno","lazer"].includes(d.tipo)?d.tipo:"lazer",pecas:uniq((d.pecas||[]).filter(c=>!!byCode(c))),porque:String(d.porque||"")})).filter(d=>d.pecas.length)}
-/* Mala pela IA ou pelas regras. Confere as regras do trabalho e do terno; se a IA quebrar alguma, pede de novo uma vez,
-   com os problemas; o que sobrar, corrigirPlanoVg corrige depois */
-async function malaConferida(st,usarIA,prompt,porRegras,tipoVg,pool,semBlz,signal){
-  let r,extra="";
-  for(let tent=0;tent<2;tent++){
-    r=usarIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{modelTier:"default",signal},"dias"):porRegras();
-    if(!usarIA)break;
-    const pr=problemasPlanoVg(lerPlanoVg(r),tipoVg,pool,semBlz);
-    if(!pr.length)break;
-    if(tent===0){st.textContent="Conferindo as regras do trabalho e do terno… refazendo os looks.";extra="\n\nATENÇÃO: a resposta anterior quebrou regras dele. Corrija:\n- "+pr.join("\n- ")}
-  }
-  return r;
-}
-function problemasPlanoVg(plano,tipoVg,pool,semBlz){
-  const out=[];const trabVg=tipoVg==="trab"||tipoVg==="trab_reun";
-  plano.forEach(d=>{const t=trabVg?d.tipo:"lazer";problemasLookVg(d.pecas,t,pool,semBlz).msgs.forEach(m=>out.push(d.titulo+": "+m))});
-  if(trabVg&&plano.length&&!plano.some(d=>d.tipo==="trabalho"||d.tipo==="terno"))out.push("viagem a trabalho sem nenhum look marcado como trabalho ou terno");
-  if(tipoVg==="trab_reun"&&plano.length&&!plano.some(d=>d.tipo==="terno"))out.push("viagem com reuniões sem nenhum look de terno");
-  return out}
 /* Corrige o que ainda vier fora da regra: tira peças não marcadas dos looks de trabalho;
    calça de terno sem paletó: troca o blazer pelo paletó dela, se ele puder entrar; senão tira a calça. Só o que tira peça do look vira aviso no dia. */
 function corrigirPlanoVg(plano,tipoVg,pool){
@@ -162,44 +53,64 @@ function corrigirPlanoVg(plano,tipoVg,pool){
       if(podeCod.has(pal)&&(t==="lazer"||okTribP(pp))){pecas=[...pecas.filter(x=>!ehBlazer(byCode(x))),pal]}
       else{pecas=pecas.filter(x=>x!==c);av.push("Tirei "+c+": é calça de terno e o paletó "+pal+" não está disponível.")}});
     return {...d,pecas:uniq(pecas),aviso:av.join(" ")}})}
-function regrasViagemTxt(tipoVg,semBlz){
-  if(fem()&&(tipoVg==="trab"||tipoVg==="trab_reun"))return `TIPO DA VIAGEM: ${TIPOS_VG[tipoVg]}. Em cada dia, classifique o look em "tipo": "trabalho" (expediente), "terno" (reunião, sessão, evento ou solenidade: look mais formal e elegante, como alfaiataria, conjunto ou vestido) ou "lazer" (momento livre da programação). `
-   +(tipoVg==="trab_reun"?`Use "terno" nos dias em que a programação indicar reunião ou evento; se ela não disser os dias, todos os looks de trabalho são "terno". `:"")
-   +`Nos looks "trabalho" e "terno", use SOMENTE roupas e sapatos marcados "trabalho: sim" (bolsas e acessórios não precisam de marcação). Nos looks "lazer", qualquer peça adequada.\n`;
-  if(tipoVg!=="trab"&&tipoVg!=="trab_reun")return `TIPO DA VIAGEM: lazer. Todos os looks são de lazer; em cada dia, "tipo":"lazer".\n`;
-  return `TIPO DA VIAGEM: ${TIPOS_VG[tipoVg]}. Valem as regras de trabalho dele. Em cada dia, classifique o look em "tipo": "trabalho" (expediente), "terno" (reunião, sessão, evento ou solenidade) ou "lazer" (momento livre que a programação indicar, como jantar, passeio ou deslocamento). `
-   +(tipoVg==="trab_reun"?`Use "terno" nos dias em que a programação indicar reunião, sessão, evento ou solenidade; se ela não disser os dias, todos os looks de trabalho são "terno". `:`É expediente comum: os looks de trabalho são "trabalho"; neles, de vez em quando (sobretudo em dias frios), o terno completo também pode entrar. `)
-   +`Nos looks "trabalho" e "terno", use SOMENTE peças marcadas "trabalho: sim" (cintos, relógios e óculos não precisam de marcação)${semBlz?"":" e sempre um blazer ou paletó, inclusive em dia quente"}. Nos looks "terno": terno completo (paletó e calça que formam terno), camisa social e gravata. Nos looks "trabalho", inclua também uma gravata que combine, para levar junto (reunião de última hora); diga no porque. Nos looks "lazer", qualquer peça adequada.\n`}
-/* Mala no feminino: as regras gerais (escritas para o masculino) valem só no que couber */
-const REGRA_MALA_F=`MALA FEMININA (estas regras prevalecem sobre as gerais abaixo; gravata, terno e cinto obrigatório não se aplicam): priorize peças-curinga que formem vários looks entre si (calça e saia que combinem com várias blusas, um vestido que sirva de dia e de noite com outros acessórios, um blazer ou terceira peça). No máximo 3 pares de sapatos (um confortável para caminhar) e 2 bolsas (uma para o dia e uma menor para a noite). Leve acessórios que transformem os looks (brincos, colar, lenço, cinto), com metais coerentes entre si. Em cada look, inclua a bolsa e os acessórios do dia, com um ponto de destaque. `;
-/* Viagem */
-/* Linha do inventário do Montar look: mais curta que invLine (que segue na mala) */
+/* Linha do inventário nos pedidos à IA; COLUNAS_INV descreve as colunas */
 function cortaTxt(t,n){t=String(t||"").replace(/\s+/g," ").trim();if(t.length<=n)return t;const c=t.slice(0,n);const i=c.lastIndexOf(" ");return (i>n*0.6?c.slice(0,i):c)+"…"}
-function invLineCurta(p,marcaTrib){const est=String(p.estampa||"").trim(),esta=String(p.estacao||"").trim();
-  return [p.code,p.nome,p.cor,p.tecido,/^lisa?$/i.test(est)?"":est,"formalidade "+p.formalidade,/^todas$/i.test(esta)?"":esta,cortaTxt(p.detalhe,p.cat==="A"?70:170),p.obs?"obs: "+cortaTxt(p.obs,120):"",marcaTrib&&p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):""].filter(Boolean).join(" | ")}
-/* Uma linha do inventário para a IA; COLUNAS_INV descreve as colunas no pedido */
-const COLUNAS_INV="(código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs)";
-function invLine(p){return [p.code,p.nome,p.cor,p.tecido,p.estampa,"formalidade "+p.formalidade,p.estacao,p.detalhe,p.obs?"obs: "+p.obs:"",p.tribunal?"trabalho: sim":"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):""].filter(Boolean).join(" | ")}
+function linhaInv(p){const est=String(p.estampa||"").trim(),esta=String(p.estacao||"").trim();
+  return [p.code,p.nome,p.cor,p.tecido,/^lisa?$/i.test(est)?"":est,"formalidade "+p.formalidade,/^todas$/i.test(esta)?"":esta,cortaTxt(p.detalhe,p.cat==="A"?70:170),p.obs?"obs: "+cortaTxt(p.obs,120):"",p.terno?(fem()?"forma conjunto com ":"forma terno com ")+p.terno+(p.cat==="P"&&p.ternoSep?" (calça pode ir separada)":""):""].filter(Boolean).join(" | ")}
+const COLUNAS_INV="(código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs; estampa lisa e estação “todas” não aparecem)";
 /* Uma gravação da mala por vez; cada uma grava o estado mais recente da tela */
-let filaVg=Promise.resolve();
+let filaVg=Promise.resolve(),vgPend=0;/* gravações da mala ainda na fila: até elas saírem, vale a mala da tela */
 async function saveViagem(changes){
-  const {_id,...cur}=state.viagem||{};const full={...cur,...changes,kind:"viagem"};
+  const {_id,...cur}=state.viagem||{};const full={...cur,...changes,kind:"viagem",rev:state.vgRev=Math.max(Date.now(),(state.vgRev||0)+1)};vgPend++;
   state.viagem={...full,_id:"viagem"};renderViagem();
   const vez=filaVg.then(async()=>{const v=state.viagem;if(!v)return;const {_id:_v,...atual}=v;await state.col.doc("viagem").set(atual)});
   filaVg=vez.catch(()=>{});
   try{await vez}catch(e){const s=$("#vg-status");s.classList.remove("hidden");s.textContent="Não foi possível salvar a mala. Tente de novo."}
+  finally{vgPend--}
 }
 function sortCodes(a){return [...a].sort((x,y)=>ORDER.indexOf(x[0])-ORDER.indexOf(y[0])||x.localeCompare(y,undefined,{numeric:true}))}
-let forcarRegrasVg=false;
+/* Refaz a lista de peças a partir dos looks e separa o que já foi guardado e saiu da mala */
+function fecharMala(v){
+  const usados=new Set();let n=1;
+  v.plano.forEach(l=>{if(!l.id||usados.has(l.id)){while(usados.has("l"+n)||v.plano.some(o=>o.id==="l"+n))n++;l.id="l"+n}usados.add(l.id)});
+  v.pecas=sortCodes(uniq([...v.plano.flatMap(l=>l.pecas),...v.avulsas]));v.pecasPlano=[...v.pecas];
+  const guardadas=uniq([...v.feitas,...v.retirar]);
+  v.feitas=guardadas.filter(c=>v.pecas.includes(c));v.retirar=guardadas.filter(c=>!v.pecas.includes(c));
+  return v;
+}
+/* Mala do banco pronta para mexer. A que veio de outro lugar pode ter peça fora dos looks, ou look com peça já tirada */
+function malaAtual(){
+  const {_id,...v}=state.viagem||{};if(!v.pecas)return null;const w=copiaDe(v);
+  for(const k of["feitas","retirar","excluidas","incluidas","previsao","feedbacks"])w[k]=listaDe(w[k]);
+  w.plano=listaDe(w.plano).map(l=>({...l,pecas:l.pecas.filter(c=>v.pecas.includes(c))})).filter(l=>l.pecas.length);
+  const nos=new Set(w.plano.flatMap(l=>l.pecas));w.avulsas=v.pecas.filter(c=>!nos.has(c));
+  return fecharMala(w);
+}
+function mudarMala(w,nova){
+  let ant=state.viagem?malaAtual():null;if(ant)delete ant.anterior;
+  fecharMala(w);w.anterior=ant;w.mudou=!nova;w.desatualizada=false;delete w._id;state.viagem=null;return saveViagem(w);
+}
+function tirarDaMala(w,cs){w.plano.forEach(l=>{l.pecas=l.pecas.filter(c=>!cs.includes(c))});w.plano=w.plano.filter(l=>l.pecas.length);w.avulsas=w.avulsas.filter(c=>!cs.includes(c));w.incluidas=listaDe(w.incluidas).filter(c=>!cs.includes(c))}
+function marcarNaMala(c){
+  const v=malaAtual();if(!v)return;
+  if(v.retirar.includes(c))v.retirar=v.retirar.filter(x=>x!==c);
+  else v.feitas=v.feitas.includes(c)?v.feitas.filter(x=>x!==c):[...v.feitas,c];
+  saveViagem({feitas:v.feitas,retirar:v.retirar});
+}
+
+/* Mala por ocasião (feita pela IA) ou com um look por dia (por regras, e as feitas antes de 29/12/2026) */
+const porOcasiao=v=>!!v&&v.modelo==="ocasioes";
+const diaBR=d=>d.split("-").reverse().slice(0,2).join("/");
+/* Desfazer volta os looks da mala, mas não esquece o que está fisicamente guardado */
+function desfazerMala(){const v=malaAtual(),a=state.viagem&&state.viagem.anterior;if(!a||ocupado)return;
+  const w=normViagem(copiaDe(a));w.avulsas=listaDe(w.avulsas);w.feitas=uniq([...v.feitas,...v.retirar]);w.retirar=[];fecharMala(w);w.anterior=null;state.viagem=null;saveViagem(w);dizer("viagem","Última mudança desfeita.")}
+/* Montar mala por regras, pelo formulário */
 $("#vg-montar").onclick=async()=>{
   const st=$("#vg-status");st.classList.remove("hidden");
   if(!state.col){st.textContent="Não foi possível conectar ao armazenamento. Recarregue o app.";return}
-  const usarIA=IA.ativa()&&!forcarRegrasVg;forcarRegrasVg=false;
   const dest=$("#vg-dest").value.trim(),dias=Math.round(Number($("#vg-dias").value))||0,temp=$("#vg-temp").value.trim(),prog=$("#vg-prog").value.trim();
   if(!dest||!dias){st.textContent="Informe ao menos o destino e o número de dias.";return}
-  if(state.viagem&&state.viagem.ativa){st.textContent="Encerre a viagem atual antes de montar uma nova mala.";return}
-  const pf=state.perfil;
-  const inv=state.pieces.filter(p=>!p.indisponivel).map(invLine).join("\n");
+  if(state.viagem&&state.viagem.ativa===true){st.textContent="Encerre a viagem atual antes de montar uma nova mala.";return}
   const ida=$("#vg-ida").value;const bag=$("#vg-bag").value;let prevLinhas=[],prevNota="",climaDias=[];
   const tipoVg=TIPOS_VG[$("#vg-tipo").value]?$("#vg-tipo").value:"lazer",semBlzVg=RE_SEM_BLZ.test(prog);
   const poolVg=state.pieces.filter(p=>!p.indisponivel);
@@ -213,27 +124,7 @@ $("#vg-montar").onclick=async()=>{
       catch(e){prevNota=((e&&e.msg)||"Não consegui a previsão.")+" Usei o clima típico do destino."}
     }
   }
-  const climaTxt=temp?temp+" (informado por ele)":(prevLinhas.length?"previsão por dia ("+FONTE_PREV+"):\n"+prevLinhas.join("\n")+(prevNota?"\n"+prevNota:""):"use o clima típico do destino"+(ida?" na época da viagem (ida em "+ida+")":""));
-  const prompt=`Você é o assessor de moda pessoal de um homem e vai montar a mala de uma viagem usando SOMENTE peças do inventário abaixo, citadas pelo código.
-
-${perfilTxt()}
-
-VIAGEM
-Destino: ${dest}
-Dias: ${dias}
-Data de ida: ${ida||"não informada"}
-Clima: ${climaTxt}
-Programação: ${prog||"não informada"}
-Bagagem: ${BAG[bag]||"não informada"} (as regras da bagagem prevalecem sobre as regras gerais)
-${regrasViagemTxt(tipoVg,semBlzVg)}
-INVENTÁRIO ${COLUNAS_INV}
-${inv}
-
-${fem()?REGRA_MALA_F:""}Regras: monte uma mala enxuta, com o menor conjunto de peças que cubra todos os dias e compromissos com bom gosto. Priorize peças versáteis que combinem entre si: repita calças, blazers e sapatos entre os dias e varie as camisas. Considere o clima do destino. ${TXT_CALOR.replace("Com máxima","Nos dias com máxima")}${fem()?"":" "+TXT_SAPATO} Em viagens de calor ou de praia, inclua bermudas (categoria B): as de poliéster ou marcadas "de praia" nas observações são para a praia, e as de sarja, linho ou jeans para passeios. No máximo 3 pares de sapatos; leve cinto(s) combinando com os sapatos (cintos não precisam de marcação de trabalho), um relógio que combine com os looks (social se houver compromissos de trabalho), óculos de sol se houver previsão de sol, e gravatas: em viagem a trabalho, a gravata de cada look de trabalho; nas demais, se a programação pedir. ${regraTerno()} Monte um look por dia ou por compromisso, usando só peças da mala.
-${comoUsarTxt()}
-Responda só com JSON neste formato:
-{"pecas":["K09","C02","P14","S08"],"dias":[{"titulo":"Dia 1 — reunião","tipo":"terno","pecas":["K09","C02","P14","S08"],"porque":"como usar, em uma frase curta"}],"dicas":"uma ou duas frases, como o que vestir no deslocamento"}`;
-  $("#vg-montar").disabled=true;st.textContent="Montando a mala… pode levar até um minuto.";
+  $("#vg-montar").disabled=true;st.textContent="Montando a mala pelas regras do app…";
   try{
     const ok=c=>!!byCode(c);
     /* Temperatura informada: "20 a 28" vale como mínima 20 e máxima 28; um número só vale como máxima, com mínima 6 graus abaixo
@@ -241,25 +132,25 @@ Responda só com JSON neste formato:
     const nums=(temp.match(/-?\d+/g)||[]).map(Number);
     const tMax=nums.length?Math.max(...nums):null,tMinI=nums.length>1?Math.min(...nums):(tMax!=null?tMax-6:null);
     const climaR=temp&&tMax!=null?Array.from({length:dias},()=>({max:tMax,min:tMinI,chuva:/chuv/i.test(temp)?70:0,sol:/sol/i.test(temp)})):climaDias;
-    const r=await malaConferida(st,usarIA,prompt,()=>Regras.montarMala({tipoVg,dias,prog,bag,incluidas:[],pool:poolVg,climaDias:climaR,semBlz:semBlzVg,destino:dest,hoje:today(),seed:Date.now()}),tipoVg,poolVg,semBlzVg,vgPararInicio(usarIA));vgPararFim();
+    const r=Regras.montarMala({tipoVg,dias,prog,bag,incluidas:[],pool:poolVg,climaDias:climaR,semBlz:semBlzVg,destino:dest,hoje:today(),seed:Date.now()});
     const plano=corrigirPlanoVg(lerPlanoVg(r),tipoVg,poolVg).filter(d=>d.pecas.length);
     const set=new Set((r.pecas||[]).filter(ok));plano.forEach(d=>d.pecas.forEach(c=>set.add(c)));
     if(!set.size)throw{code:"vazio"};
-    state.viagem=null;state.vgAberto=false;
-    await saveViagem({destino:dest,dias,temp,prog,ida,previsao:prevLinhas,climaDias:climaR,porRegras:!usarIA,prevNota,bagagem:bag,tipo:tipoVg,excluidas:[],incluidas:[],feedbacks:[],pecasPlano:sortCodes(set),pecas:sortCodes(set),plano,dicas:String(r.dicas||""),feitas:[],ativa:false,criadoEm:new Date().toISOString()});
+    state.vgAberto=false;state.vgModo="dias";
+    const ant=malaAtual(),nos=plano.flatMap(d=>d.pecas);
+    await mudarMala({kind:"viagem",modelo:"",destino:dest,dias,temp,prog,ida,previsao:prevLinhas,climaDias:climaR,porRegras:true,prevNota,bagagem:bag,tipo:tipoVg,plano,avulsas:[...set].filter(c=>!nos.includes(c)),dicas:String(r.dicas||""),faltas:"",
+      feitas:ant?ant.feitas:[],retirar:ant?ant.retirar:[],excluidas:[],incluidas:[],feedbacks:[],ativa:false,criadoEm:new Date().toISOString()},true);
     st.classList.add("hidden");
   }catch(e){
-    if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta do assessor veio num formato que o app não conseguiu ler. Tente de novo.");
-    else{st.textContent=msgErroIA(e,"Não foi possível montar a mala agora. Tente de novo.");
-      if(usarIA&&e&&e.code!=="cancelled")botaoRegras(st,()=>{forcarRegrasVg=true;$("#vg-montar").click()},true)}
-  }finally{$("#vg-montar").disabled=false;vgPararFim()}
+    st.classList.remove("hidden");st.textContent="Não foi possível montar a mala com as peças disponíveis. Confira o cadastro.";if(!e||e.code!=="vazio")console.error(e);
+  }finally{$("#vg-montar").disabled=false}
 };
 $("#vgNova").onclick=()=>{state.vgAberto=true;renderViagem();$("#vg-dest").focus()};
 /* Encerrar a viagem apaga a mala: a próxima começa do zero, com o guarda-roupa e a previsão do novo destino.
    Os looks usados na viagem continuam no histórico; os códigos da mala ficam registrados para não serem reaproveitados. */
 async function apagarMala(){
   const v=state.viagem;if(!v||!state.col)return;const st=$("#vg-status");
-  const cods=[...["pecas","feitas","excluidas","incluidas","pecasPlano","retirar"].flatMap(k=>v[k]||[]),...(v.plano||[]).flatMap(d=>d.pecas||[])];
+  const cods=[...["pecas","feitas","excluidas","incluidas","pecasPlano","retirar","avulsas"].flatMap(k=>v[k]||[]),...(v.plano||[]).flatMap(d=>d.pecas||[])];
   try{
     await registrarCodigos(cods.filter(c=>typeof c==="string"));
     await filaVg;/* espera as gravações da mala na fila, para nenhuma recriá-la depois de apagada */
@@ -267,8 +158,8 @@ async function apagarMala(){
     state.viagem=null;state.vgAberto=false;
     ["vg-dest","vg-dias","vg-temp","vg-ida","vg-bag","vg-prog"].forEach(id=>{$("#"+id).value=""});
     const a=$("#vg-ajuste");if(a)a.value="";
-    st.classList.remove("hidden");st.textContent="Mala apagada. Para a próxima viagem, monte uma mala nova.";
-    renderViagem();
+    if(CONV.viagem.msgs.length){CONV.viagem.msgs=[];gravarConversa("viagem")}
+    renderViagem();if(state.current)renderLook();dizer("viagem","Mala apagada.");
   }catch(e){renderViagem();st.classList.remove("hidden");st.textContent="Não foi possível apagar a mala. Tente de novo."}
 }
 /* Botão de confirmação em dois toques (o segundo toque precisa vir em até 5 segundos) */
@@ -277,112 +168,102 @@ function botaoConfirma(b,texto,textoConfirma,fn){
   b.onclick=()=>{if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent=textoConfirma;setTimeout(()=>{if(b.isConnected&&b.dataset.armed==="1"){b.dataset.armed="";b.textContent=texto}},5000);return}
     b.dataset.armed="";b.disabled=true;fn()};
 }
-function renderViagem(){
-  if(!state.current&&$("#onde"))mostrarOnde();
-  const vgTxt=($("#vg-ajuste")||{}).value||"";
-  const out=$("#vg-out"),bn=$("#viagemBanner");if(!out)return;out.innerHTML="";
-  const v=state.viagem;
-  /* Com a mala pronta, o formulário fica recolhido atrás de "Montar outra mala" (abaixo de 1100 px) */
-  const fechaForm=!!(v&&v.pecas)&&!state.vgAberto;
-  $("#vgFormBox").classList.toggle("recolhido",fechaForm);$("#vgNova").classList.toggle("hidden",!fechaForm);
-  if(v&&v.ativa){
-    bn.classList.remove("hidden");bn.innerHTML="";
-    bn.append(`Modo viagem: ${v.destino}. Os looks usam só as ${(v.pecas||[]).length} peças da mala. `);
-    const b=document.createElement("button");b.className="btn ghost sm";b.style.marginLeft="6px";
-    botaoConfirma(b,"Encerrar viagem","Toque de novo: encerra e apaga a mala",apagarMala);bn.append(b);
-  }else bn.classList.add("hidden");
-  if(!v||!v.pecas)return;
-  if(!$("#vg-dest").value){$("#vg-dest").value=v.destino||"";$("#vg-dias").value=v.dias||"";$("#vg-temp").value=v.temp||"";$("#vg-ida").value=v.ida||"";$("#vg-bag").value=v.bagagem||"";$("#vg-prog").value=v.prog||"";$("#vg-tipo").value=TIPOS_VG[v.tipo]?v.tipo:"lazer"}
-  const feitas=v.feitas||[];
-  const h=document.createElement("h2");h.style.cssText="font-size:22px;margin:16px 0 2px;letter-spacing:-.02em";h.textContent="Mala para "+v.destino;
-  const nFeitas=feitas.filter(c=>v.pecas.includes(c)).length;
-  const meta=document.createElement("p");meta.className="status";meta.style.margin="0 0 6px";
-  meta.textContent=`${TIPOS_VG[v.tipo]||"Lazer"}. ${nFeitas} de ${v.pecas.length} peças na mala. Marque cada peça ao guardar.`;
-  const pr=document.createElement("div");pr.className="prog";pr.setAttribute("role","progressbar");pr.setAttribute("aria-label","Peças na mala");
-  pr.setAttribute("aria-valuemin","0");pr.setAttribute("aria-valuemax",String(v.pecas.length));pr.setAttribute("aria-valuenow",String(nFeitas));
-  const pi=document.createElement("i");pi.style.width=(v.pecas.length?Math.round(nFeitas*100/v.pecas.length):0)+"%";pr.append(pi);
-  const acts=document.createElement("div");acts.className="row";acts.style.marginBottom="12px";
-  const at=document.createElement("button");
-  if(v.ativa){at.className="btn ghost";botaoConfirma(at,"Encerrar viagem","Toque de novo: encerra e apaga a mala",apagarMala);acts.append(at)}
-  else{at.className="btn leather";at.textContent="Ativar modo viagem";at.onclick=()=>saveViagem({ativa:true});
-    const ap=document.createElement("button");ap.className="btn ghost";botaoConfirma(ap,"Apagar mala","Toque de novo para apagar",apagarMala);acts.append(at,ap)}
-  out.append(h,meta,pr,acts);
-  if((v.previsao||[]).length||v.prevNota){
-    const n=document.createElement("div");n.className="notice";n.style.marginTop="0";
-    const t=document.createElement("strong");t.textContent=(v.previsao||[]).length?"Previsão usada ("+FONTE_PREV+")":"Clima";n.append(t);
-    (v.previsao||[]).forEach(l=>{const d=document.createElement("div");d.style.fontSize="14px";d.textContent=l;n.append(d)});
-    if(v.prevNota){const d=document.createElement("div");d.style.cssText="font-size:14px;margin-top:4px";d.textContent=v.prevNota;n.append(d)}
-    out.append(n);
-  }
-  if(v.desatualizada){
-    const n=document.createElement("div");n.className="notice";n.style.marginTop="8px";
-    n.append("A mala mudou e os looks podem estar desatualizados. ");
-    const b=document.createElement("button");b.className="btn sm";b.style.marginTop="6px";b.textContent="Rever looks";b.onclick=()=>replanMala("rever","");
-    n.append(b);out.append(n);
-  }
-  if((v.retirar||[]).length){
-    const n=document.createElement("div");n.className="notice";n.style.marginTop="8px";
-    const t=document.createElement("strong");t.textContent="Tirar da mala (já estavam guardadas):";n.append(t);
-    v.retirar.forEach(c=>{
-      const p=byCode(c);const r=document.createElement("div");r.style.cssText="font-size:14px;margin-top:4px";
-      r.append(c+(p?" — "+p.nome:"")+" ");
-      const b=document.createElement("button");b.className="lnk";b.textContent="Já tirei";
-      b.onclick=()=>saveViagem({retirar:v.retirar.filter(x=>x!==c)});r.append(b);n.append(r);
-    });
-    out.append(n);
-  }
-  if(v.faltas){const n=document.createElement("p");n.className="notice";n.style.marginTop="8px";n.textContent="Atenção: "+v.faltas;out.append(n)}
-  const vInc=v.incluidas||[],vEx=v.excluidas||[],vFb=v.feedbacks||[];
-  if(vInc.length||vEx.length||vFb.length){
-    const n=document.createElement("div");n.className="ask";n.style.cssText="margin:10px 0 12px;padding:12px";
-    const t=document.createElement("strong");t.textContent="Tuas escolhas nesta viagem";n.append(t);
-    const linkBtn=(txt,fn)=>{const b=document.createElement("button");b.className="lnk";b.textContent=txt;b.onclick=fn;return b};
-    const grupo=(titulo,lista,fmt,desfazer)=>{if(!lista.length)return;const h=document.createElement("div");h.style.cssText="font-size:14px;margin-top:8px;font-weight:700";h.textContent=titulo;n.append(h);
-      lista.forEach((x,i)=>{const r=document.createElement("div");r.style.cssText="font-size:14px;margin-top:2px";r.append(fmt(x,i));r.append(linkBtn("desfazer",()=>desfazer(x,i)));n.append(r)})};
-    const nomeDe=c=>{const p=byCode(c);return c+(p?" — "+p.nome:"")};
-    grupo("Incluídas por você (sempre vão na mala):",vInc,nomeDe,c=>saveViagem({incluidas:vInc.filter(x=>x!==c),desatualizada:true}));
-    grupo("Excluídas por você (nunca voltam):",vEx,nomeDe,c=>saveViagem({excluidas:vEx.filter(x=>x!==c),desatualizada:true}));
-    grupo("Pedidos feitos (em ordem; vale o mais recente):",vFb,(f,i)=>(i+1)+". “"+f.texto+"”",(f,i)=>saveViagem({feedbacks:vFb.filter((_,j)=>j!==i),desatualizada:true}));
-    out.append(n);
-  }
-  if(v.ativa){const n=document.createElement("p");n.className="status";n.style.marginTop="0";n.textContent="Modo viagem ativo: em Montar look, o assessor usa só as peças desta mala.";out.append(n)}
-  v.pecas.forEach(code=>{
-    const p=byCode(code);if(!p)return;const done=feitas.includes(code);
-    const r=document.createElement("div");r.className="ck"+(done?" done":"");
-    const img=document.createElement("img");img.src=imgUrl(p);img.alt=p.nome||code;img.loading="lazy";
-    const t=document.createElement("div");t.innerHTML="";const c=document.createElement("div");c.style.fontWeight="800";c.textContent=code;
-    const d=document.createElement("div");d.className="status";d.style.margin="0";d.style.fontSize="14px";d.textContent=p.nome||"";t.append(c,d);
-    const cb=document.createElement("input");cb.type="checkbox";cb.checked=done;cb.setAttribute("aria-label","Na mala: "+code);
-    cb.onchange=()=>saveViagem({feitas:cb.checked?[...feitas,code]:feitas.filter(x=>x!==code)});
-    const cbw=document.createElement("label");cbw.className="cbw";cbw.append(cb);
-    const rm=document.createElement("button");rm.className="btn ghost sm";rm.textContent="Tirar";rm.setAttribute("aria-label","Tirar "+code+" da mala");
-    rm.onclick=()=>saveViagem({pecas:v.pecas.filter(x=>x!==code),feitas:feitas.filter(x=>x!==code),desatualizada:true,excluidas:uniq([...(v.excluidas||[]),code]),incluidas:(v.incluidas||[]).filter(x=>x!==code)});
-    r.append(img,t,cbw,rm);out.append(r);
-  });
-  const addRow=document.createElement("div");addRow.className="row";addRow.style.margin="10px 0 4px";
-  const sel=document.createElement("select");sel.style.flex="1";sel.setAttribute("aria-label","Adicionar peça à mala");
-  const o0=document.createElement("option");o0.value="";o0.textContent="Adicionar peça à mala…";sel.append(o0);
-  state.pieces.filter(p=>!v.pecas.includes(p.code)).forEach(p=>{const o=document.createElement("option");o.value=p.code;o.textContent=p.code+" — "+(p.nome||"");sel.append(o)});
-  sel.onchange=()=>{if(sel.value)saveViagem({pecas:sortCodes([...v.pecas,sel.value]),desatualizada:true,incluidas:uniq([...(v.incluidas||[]),sel.value]),excluidas:(v.excluidas||[]).filter(x=>x!==sel.value)})};
-  addRow.append(sel);out.append(addRow);
-  if((v.plano||[]).length){
-    const h3=document.createElement("h3");h3.textContent="Looks da viagem";out.append(h3);
-    v.plano.forEach(dia=>{
-      const s=document.createElement("div");s.className="look";s.style.marginTop="14px";
-      const t=document.createElement("h2");t.textContent=dia.titulo;
-      const w=comoUsar(dia.porque);s.append(t);
-      if((v.tipo==="trab"||v.tipo==="trab_reun")&&(dia.tipo==="trabalho"||dia.tipo==="terno")){const tg=document.createElement("p");tg.className="status";tg.style.margin="0 0 4px";tg.textContent=dia.tipo==="terno"?(fem()?"Reunião ou evento":"Terno (reunião ou evento)"):"Trabalho";s.append(tg)}
-      s.append(w,lkGrid(sortCodes(dia.pecas),gravLevar(dia.pecas,(v.tipo==="trab"||v.tipo==="trab_reun")&&(dia.tipo==="trabalho"||dia.tipo==="terno"))));
-      if(dia.aviso){const a=document.createElement("p");a.className="notice";a.style.marginTop="8px";a.textContent=dia.aviso;s.append(a)}
-      out.append(s);
-    });
-  }
-  if(v.dicas){const n=document.createElement("p");n.className="notice";n.style.marginTop="16px";n.textContent="Dica: "+v.dicas;out.append(n)}
-  const box=document.createElement("div");box.className="ask";box.style.marginTop="20px";
-  const lb=document.createElement("label");lb.className="f";lb.style.marginTop="0";lb.htmlFor="vg-ajuste";lb.textContent="Ajustar mala";
-  const ta=document.createElement("textarea");ta.id="vg-ajuste";ta.value=vgTxt;ta.placeholder="Ex.: quero levar o terno cinza no lugar do blazer marinho; no dia 3 não preciso de gravata";
-  const row=document.createElement("div");row.className="row";row.style.marginTop="12px";
-  const b1=document.createElement("button");b1.className="btn";b1.textContent="Ajustar mala";b1.onclick=()=>{const t=ta.value.trim();if(!t){ta.focus();return}replanMala("ajustar",t)};
-  const b2=document.createElement("button");b2.className="btn ghost";b2.textContent="Rever looks";b2.onclick=()=>replanMala("rever","");
-  row.append(b1,b2);box.append(lb,ta,row);out.append(box);
+/* Adicionar peças à mala pelas fotos (desde 24/12/2026): toque marca, a lupa amplia; só grava no botão Adicionar */
+function escolherParaMala(){
+  const v0=state.viagem;if(!v0||!v0.pecas)return;
+  let d=$("#malaDlg");
+  if(!d){d=document.createElement("dialog");d.id="malaDlg";d.setAttribute("aria-labelledby","mlT");
+    d.innerHTML='<div class="dlg"><div class="topo"><h2 id="mlT" tabindex="-1" autofocus>Adicionar à mala</h2><label class="vh" for="mlBusca">Buscar peça</label><input id="mlBusca" type="search" placeholder="Buscar pelo código ou nome" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="chips" id="mlCats" role="group" aria-label="Categoria"></div></div><div class="grid" id="mlGrid"></div><div class="acts fixo"><button class="btn" id="mlOk" type="button" style="flex:1"></button><button class="btn ghost" id="mlFechar" type="button">Cancelar</button></div></div>';
+    document.body.append(d);d.querySelector("#mlFechar").onclick=()=>d.close()}
+  const marc=new Set(),busca=$("#mlBusca"),ok=$("#mlOk"),g=$("#mlGrid"),chips=$("#mlCats");let cat="todas";busca.value="";
+  const fora=()=>{const m=(state.viagem&&state.viagem.pecas)||[];return state.pieces.filter(p=>!m.includes(p.code))};
+  const botao=()=>{const n=marc.size;ok.disabled=!n;ok.textContent=n?`Adicionar ${n} peça${n===1?"":"s"}`:"Toque nas peças"};
+  const desenha=()=>{
+    const todas=fora(),fb=buscaPecas(busca.value);
+    chips.textContent="";
+    [["todas","Todas"],...CATF.filter(([k])=>todas.some(p=>noFiltro(p,k)))].forEach(([k,l])=>{const b=document.createElement("button");b.type="button";b.className="chip";b.textContent=l;b.setAttribute("aria-pressed",String(!fb&&cat===k));
+      b.onclick=()=>{cat=k;busca.value="";const x=chips.scrollLeft;desenha();chips.scrollLeft=x;d.querySelector(".dlg").scrollTop=0;const f=chips.querySelector('[aria-pressed="true"]');if(f)f.focus({preventScroll:true})};chips.append(b)});
+    const lista=todas.filter(fb||(p=>noFiltro(p,cat))),cods=lista.map(p=>p.code);g.textContent="";
+    if(!lista.length){const e=document.createElement("div");e.className="empty";e.style.gridColumn="1/-1";e.textContent=todas.length?"Nenhuma peça encontrada.":"Todas as peças já estão na mala.";g.append(e)}
+    lista.forEach(p=>{
+      const cel=document.createElement("div");cel.className="cel";
+      const b=tile(p);b.type="button";b.classList.remove("sel","on","del");
+      const pinta=()=>{const on=marc.has(p.code);b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))};
+      b.onclick=()=>{marc.has(p.code)?marc.delete(p.code):marc.add(p.code);pinta();botao()};pinta();
+      const z=document.createElement("div");z.className="zoom";const l=document.createElement("button");l.type="button";l.setAttribute("aria-label","Ampliar a foto de "+p.code);
+      l.innerHTML='<span>'+SVG_I+'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5M11 8.5v5M8.5 11h5"/></svg></span>';l.onclick=()=>verFoto(cods,p.code);z.append(l);
+      cel.append(b,z);g.append(cel)});
+    botao()};
+  busca.oninput=()=>{desenha();d.querySelector(".dlg").scrollTop=0};
+  ok.onclick=()=>{
+    const v=state.viagem;d.close();
+    if(ocupado||!v||!Array.isArray(v.pecas)||(v.criadoEm||"")!==(v0.criadoEm||"")||v.destino!==v0.destino)return dizer("viagem","A mala mudou enquanto você escolhia. Nada foi adicionado.");
+    const novas=[...marc].filter(c=>byCode(c)&&!v.pecas.includes(c));if(!novas.length)return;
+    const w=malaAtual();w.avulsas=[...w.avulsas,...novas];w.incluidas=uniq([...w.incluidas,...novas]);w.excluidas=w.excluidas.filter(x=>!novas.includes(x));mudarMala(w)};
+  desenha();d.showModal();d.querySelector(".dlg").scrollTop=0;chips.scrollLeft=0;
 }
+/* Fotos da mala em grade; as guardadas ficam marcadas */
+function gradeMala(cods,feitas,toque,rotulo,levar){const g=document.createElement("div");g.className="lk-grid";
+  cods.forEach(c=>{const b=pecaCard(c,levar&&levar.has(c)&&byCode(c)?(byCode(c).nome||"Gravata")+" · levar junto (reunião de última hora)":undefined),on=feitas.includes(c);if(!byCode(c)){g.append(b);return}b.classList.toggle("ok",on);b.title=rotulo;b.setAttribute("aria-label",c+", "+(byCode(c).nome||"")+(on?", na mala":"")+". "+rotulo);b.onclick=()=>toque(c);g.append(b)});return g}
+function renderViagem(){
+  const out=$("#vg-out");conv=conversaLigada(),vgTxt=($("#vg-ajuste")||{}).value||"";out.innerHTML="";const v=malaAtual();desenharBannerVg();if(conv)desenharBarra();else formularioVg(v);
+  if(!v){if(!conv)return;const e=elem("div",null,"empty");e.append(elem("strong","Para onde você vai?"),"Escreva ou dite no campo abaixo o destino, os dias e o que vai fazer: “Bombinhas de 28 de dezembro a 2 de janeiro, mar de manhã, em casa à tarde, talvez sair à noite”. A IA vê a previsão do período e escolhe peças que combinem entre si. Na viagem, você pede cada look na hora, na aba Look.");out.append(e);return}
+  const ativa=!!viagemNoDia(today()),fim=fimDaViagem(v);
+  const h=elem("h2",(ativa?"Em viagem: ":"Mala para ")+v.destino);h.style.cssText="font-size:22px;margin:12px 0 2px;letter-spacing:-.02em";
+  const meta=elem("p",ativa?"Até "+diaBR(fim||today())+". Na aba Look, só entram as "+v.pecas.length+" peças desta mala.":v.feitas.length+" de "+v.pecas.length+" peças guardadas.","status");meta.style.margin="0 0 6px";
+  const pr=elem("div",null,"prog");pr.setAttribute("role","progressbar");pr.setAttribute("aria-label","Peças na mala");pr.setAttribute("aria-valuemin","0");pr.setAttribute("aria-valuemax",v.pecas.length);pr.setAttribute("aria-valuenow",v.feitas.length);
+  const pi=elem("i");pi.style.width=(v.pecas.length?Math.round(v.feitas.length*100/v.pecas.length):0)+"%";pr.append(pi);
+  const acts=elem("div",null,"row"),df=elem("button","Desfazer","btn ghost sm"),ap=elem("button",null,"btn ghost sm");df.type=ap.type="button";df.title="Voltar à mala anterior";
+  df.dataset.trava=v.anterior?"sim":"nao";df.disabled=!v.anterior||ocupado;df.onclick=desfazerMala;ap.dataset.trava="sim";ap.disabled=ocupado;botaoConfirma(ap,ativa?"Encerrar viagem":"Apagar mala",ativa?"Toque de novo: encerra e apaga a mala":"Toque de novo para apagar",apagarMala);
+  if(!ativa&&(!fim||today()<=fim)){const at=elem("button","Ativar viagem","btn sm");at.type="button";at.title="Os looks passam a usar só as peças da mala";at.dataset.trava="sim";at.disabled=ocupado;at.onclick=()=>saveViagem({ativa:true}).then(()=>{renderLook();dizer("viagem","Viagem ativada. Na aba Look, só entram as peças da mala.")});acts.append(at)}
+  acts.append(df,ap);
+  const oc=porOcasiao(v),modo=state.vgModo||"dias",seg=elem("div",null,"seg vg-seg");seg.setAttribute("role","group");seg.setAttribute("aria-label","Modo de ver a mala");
+  [["dias",oc?"Por ocasião":"Por dia"],["lista","Para guardar"]].forEach(([k,tx])=>{const b=elem("button",tx);b.type="button";b.setAttribute("aria-pressed",modo===k);b.onclick=()=>{state.vgModo=k;renderViagem()};seg.append(b)});
+  out.append(h,meta,...(ativa?[]:[pr]),acts,seg);
+  if(v.recado){const d=elem("details",null,"dobra recado");d.open=!v.mudou&&!ativa;d.append(elem("summary","Recado da IA ao montar"),elem("p",v.recado));out.append(d)}
+  if(v.retirar.length){const n=elem("div",null,"notice");n.append(elem("strong","Tire da mala: "),"estas peças já estavam guardadas e saíram da lista. Toque depois de tirar.");const g=gradeMala(v.retirar,[],marcarNaMala,"Já tirei da mala");g.style.marginTop="8px";n.append(g);out.append(n)}
+  if(ativa){const n=elem("div",null,"notice");n.id="vgPedir";n.append(oc?"Peça o look na hora em que precisar: o app usa a previsão do momento e as peças desta mala.":"Estes looks foram pensados com a previsão do dia em que a mala foi feita. Para a previsão de agora, peça o look na hora.");
+    const b=elem("button","Pedir um look","btn sm");b.type="button";b.style.cssText="display:block;margin-top:8px";b.onclick=()=>{document.querySelector('nav button[data-tab="look"]').click();if(conv)$("#cvPedido").focus();else{state.askAberto=true;resumoPedido();$("#ocasiao").focus()}};n.append(b);out.append(n)}
+  if(!conv&&!oc&&v.mudou){const n=elem("div",null,"notice");n.append("Você mudou a mala. Se quiser, refaça os looks com as peças dela. ");const b=elem("button","Rever looks","btn sm");b.type="button";b.style.cssText="display:block;margin-top:8px";b.onclick=()=>replanMala("rever","");n.append(b);out.append(n)}
+  if(modo==="dias"){
+    /* Durante a viagem: os looks de hoje primeiro, com Usei hoje; os dos dias que passaram ficam recolhidos no fim */
+    const hj=today(),diaDe=l=>{const nd=/^Dia (\d+)\b/.exec(l.titulo);if(nd&&v.ida)return somarDias(v.ida,+nd[1]-1);const x=/^(\d\d)\/(\d\d)/.exec(l.titulo);if(!x||!v.ida)return "";const a=+v.ida.slice(0,4)+(+x[2]<+v.ida.slice(5,7)?1:0);return a+"-"+x[2]+"-"+x[1]};
+    const bloco=l=>{const eh=ativa&&diaDe(l)===hj,s=elem("section",null,"vg-look"+(eh?" hoje":"")),trab=l.tipo==="trabalho"||l.tipo==="terno";s.append(elem("h3",(eh?"Hoje, ":"")+l.titulo));if(trab)s.append(elem("p",l.tipo==="terno"?"Terno (reunião ou evento)":"Trabalho","status etiqueta"));
+      s.append(gradeMala(sortCodes(l.pecas),ativa?[]:v.feitas,c=>abrirPecaDaMala(c,l.id),"Ver ou trocar",gravLevar(l.pecas,trab)));
+      if(l.porque)s.append(elem("p",l.porque));if(l.ressalva)s.append(linhaRessalva(l.ressalva));if(l.aviso)s.append(elem("p",l.aviso));
+      if(eh){const ja=jaRegistrado(l.pecas,hj),b=elem("button",ja?"Uso registrado":"Usei hoje","btn sm");b.type="button";b.disabled=ja;b.onclick=()=>saveLook(l,{usadoEm:hj,ocasiao:v.destino+", "+l.titulo},b,"Uso registrado");s.append(b)}
+      return s};
+    const velhos=ativa?v.plano.filter(l=>diaDe(l)&&diaDe(l)<hj):[];
+    v.plano.filter(l=>!velhos.includes(l)).forEach(l=>out.append(bloco(l)));
+    if(velhos.length){const d=elem("details",null,"dobra");d.append(elem("summary","Dias que passaram ("+velhos.length+" looks)"),...velhos.map(bloco));out.append(d)}
+    if(v.avulsas.length){const s=elem("section",null,"vg-look");s.append(elem("h3","Também na mala"),gradeMala(v.avulsas,ativa?[]:v.feitas,c=>abrirPecaDaMala(c,""),"Ver ou trocar"));out.append(s)}
+  }else{
+    out.append(elem("p",v.feitas.length+" de "+v.pecas.length+" guardadas. Toque na peça ao pôr na mala.","status"));
+    ORDER.forEach(k=>{const cs=v.pecas.filter(c=>c[0]===k);if(!cs.length)return;const g=gradeMala(cs,v.feitas,marcarNaMala,"Marcar ou desmarcar");g.classList.add("guardar");out.append(elem("h2",CATS[k]+" ("+cs.length+")","sec"),g)});
+  }
+  const add=elem("button","Adicionar peças pelas fotos","btn ghost");add.type="button";add.style.cssText="width:100%;margin:10px 0";add.dataset.trava="sim";add.disabled=ocupado;add.setAttribute("aria-haspopup","dialog");add.onclick=escolherParaMala;out.append(add);
+  if(v.faltas){const n=elem("p",null,"notice");n.append(elem("strong",v.porRegras?"Atenção: ":"Fora do app: "),v.faltas);out.append(n)}
+  const tiradas=v.excluidas.filter(c=>byCode(c)&&!v.pecas.includes(c));
+  if(tiradas.length){const d=elem("details",null,"dobra");d.id="vgTiradas";d.append(elem("summary","Peças que você tirou ("+tiradas.length+")"),elem("p","Elas não voltam nesta viagem, a não ser que você toque numa delas para trazê-la."),gradeMala(tiradas,[],c=>abrirPecaDe(c,tiradas,"Você tirou esta peça da mala.",[["Trazer de volta",()=>{const w=malaAtual();w.excluidas=w.excluidas.filter(x=>x!==c);w.avulsas.push(c);w.incluidas=uniq([...w.incluidas,c]);$("#trocaDlg").close();mudarMala(w)}]]),"Ver ou trazer de volta"));out.append(d)}
+  if(v.dicas)out.append(elem("p","Dica: "+v.dicas,"notice"));
+  if(v.previsao.length){const d=elem("details",null,"dobra");d.append(elem("summary","Previsão usada ("+FONTE_PREV+")"));v.previsao.forEach(x=>d.append(elem("p",x)));out.append(d)}
+  if(v.prevNota)out.append(elem("p",v.prevNota,"status"));
+  if(!conv){const box=elem("div",null,"ask"),lb=elem("label","Ajustar a mala","f"),ta=elem("textarea"),row=elem("div",null,"row"),b1=elem("button","Ajustar mala","btn"),b2=elem("button",oc?"Montar um look por dia":"Rever looks","btn ghost");
+    box.style.marginTop="20px";lb.style.marginTop="0";lb.htmlFor=ta.id="vg-ajuste";ta.value=vgTxt;ta.placeholder="Ex.: sem a C03; inclui a P02";row.style.marginTop="12px";b1.type=b2.type="button";
+    b1.onclick=()=>{const t=ta.value.trim();if(!t){ta.focus();return}replanMala("ajustar",t)};b2.onclick=()=>replanMala("rever","");row.append(b1,b2);box.append(lb,ta,row);out.append(box)}
+}
+/* Aviso da viagem na aba Look */
+function desenharBannerVg(){
+  const bn=$("#viagemBanner"),v=viagemNoDia(today());bn.classList.toggle("hidden",!v);bn.textContent="";if(!v)return;
+  bn.append(elem("strong","Em viagem: "+v.destino+". "),"Os looks usam só as "+v.pecas.length+" peças da mala.");
+  const r=elem("div",null,"row"),b=elem("button","Ver a mala","btn ghost sm"),f=elem("button",null,"btn ghost sm");b.type=f.type="button";r.style.marginTop="8px";
+  b.onclick=()=>{state.vgModo="dias";renderViagem();document.querySelector('nav button[data-tab="viagem"]').click()};
+  botaoConfirma(f,"Encerrar viagem","Toque de novo: encerra e apaga a mala",apagarMala);r.append(b,f);bn.append(r);
+}
+/* Formulário (sem IA): com a mala pronta, fica recolhido atrás de "Montar outra mala" (abaixo de 1100 px) */
+function formularioVg(v){
+  const fecha=!!v&&!state.vgAberto;$("#vgFormBox").classList.toggle("recolhido",fecha);$("#vgNova").classList.toggle("hidden",!fecha);
+  if(!v||$("#vg-dest").value)return;
+  $("#vg-dest").value=v.destino||"";$("#vg-dias").value=v.dias||"";$("#vg-temp").value=v.temp||"";$("#vg-ida").value=v.ida||"";$("#vg-bag").value=BAGS.includes(v.bagagem)?v.bagagem:"";$("#vg-prog").value=v.prog||"";$("#vg-tipo").value=TIPOS_VG[v.tipo]?v.tipo:"lazer";
+}
+const BAGS=["","mao","mao_mochila","mao_desp","carro"];

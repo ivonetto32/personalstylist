@@ -5,7 +5,6 @@ const uniq=a=>[...new Set(a)];
 const CALOR_SEM_CASACO=25;
 /* Calor em ocasião casual: a partir daqui, as calças saem do pedido quando há bermuda (desde 16/12/2026) */
 const CALOR_BERMUDA=27;
-const TXT_CALOR=`Com máxima de ${CALOR_SEM_CASACO} °C ou mais, não inclua casaco, jaqueta, malha nem agasalho; no trabalho, o blazer exigido é a única exceção.`;
 "use strict";
 /* Texto em minúsculas e sem acento, para comparar palavras */
 const semAcento=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");

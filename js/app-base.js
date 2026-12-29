@@ -73,6 +73,15 @@ function usosPeca(p){
 const $=s=>document.querySelector(s);
 const state={assets:null,col:null,pieces:[],looks:[],perfil:{},cat:"todas",current:null,editing:null,usos:[]};
 
+/* Ajudantes de tela e de leitura de dados que vieram de fora (banco, backup, IA) */
+const elem=(t,txt,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
+const listaDe=v=>Array.isArray(v)?v:[];
+const textoDe=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
+const copiaDe=o=>JSON.parse(JSON.stringify(o));
+/* Modo viagem: liga sozinho nos dias da viagem, ou antes, pelo botão. Os looks passam a usar só as peças da mala, no clima do destino */
+const fimDaViagem=v=>v.ida?somarDias(v.ida,Math.max(1,Number(v.dias)||1)-1):"";
+function viagemNoDia(dia){const v=state.viagem;if(!v||!listaDe(v.pecas).length)return null;return v.ativa===true||(!!v.ida&&dia>=v.ida&&dia<=fimDaViagem(v))?v:null}
+
 function notice(t){const n=$("#globalNotice");n.textContent=t;n.classList.toggle("hidden",!t)}
 function imgUrl(p){return p&&p.assetId?Dados.fotos.url(p.assetId):""}
 function byCode(c){return state.pieces.find(p=>p.code===c)}
@@ -88,6 +97,7 @@ function abrirAba(b){
   const mudou=b.getAttribute("aria-selected")!=="true";
   TABS.forEach(x=>{const on=x===b;x.setAttribute("aria-selected",on);x.tabIndex=on?0:-1;$("#tab-"+x.dataset.tab).classList.toggle("hidden",!on)});
   if(b.dataset.tab==="salvos")renderResumo();
+  trocarAbaConv(b.dataset.tab);
   if(mudou)window.scrollTo(0,0);
 }
 TABS.forEach(b=>{

@@ -100,7 +100,7 @@ $("#bk-file").onchange=async e=>{
   if(!princ)return bkMsg("Falta a parte 1 do backup. Escolha todos os arquivos do backup de uma vez.");
   const mesmos=lidos.filter(b=>b.exportadoEm===princ.exportadoEm);
   const outros=lidos.length-mesmos.length;
-  const KINDS=["peca","look","perfil","viagem","fora_hoje","sugestoes","pedido","contadores","lacunas","tendencia_rev"];
+  const KINDS=["peca","look","perfil","viagem","fora_hoje","sugestoes","pedido","contadores","lacunas","tendencia_rev","look_atual","conversa"];
   const docs=mesmos.flatMap(b=>Array.isArray(b.docs)?b.docs:[]).filter(d=>d&&typeof d.id==="string"&&BK_ID.test(d.id)&&!BK_FORA.includes(d.id)&&d.data&&typeof d.data==="object"&&!Array.isArray(d.data)&&KINDS.includes(d.data.kind));
   const fotos={};mesmos.forEach(b=>{if(b.fotos&&typeof b.fotos==="object"&&!Array.isArray(b.fotos))Object.keys(b.fotos).forEach(k=>{if(BK_ID.test(k))fotos[k]=b.fotos[k]})});
   const n=Number.isInteger(princ.partes)&&princ.partes>1&&princ.partes<=BK_MAX_PARTES?princ.partes:1;
@@ -135,12 +135,18 @@ function docRestauravel(d){
   const textos=(o,ks,n)=>ks.forEach(k=>{if(o[k]!=null)o[k]=String(o[k]).slice(0,n||500)});
   if(v.kind==="look"){if(!listaCods(v.pecas)||!v.pecas.length)return null;if(v.usos!=null&&!strs(v.usos))return null;
     textos(v,["ocasiao","porque","criadoEm","atualizadoEm"]);if(v.usadoEm!=null&&typeof v.usadoEm!=="string")v.usadoEm=null;v.favorito=!!v.favorito;return v}
-  if(v.kind==="viagem"){if(!listaCods(v.pecas))return null;if(["feitas","excluidas","incluidas","pecasPlano","retirar"].some(k=>v[k]!=null&&!listaCods(v[k])))return null;
+  if(v.kind==="viagem"){if(!listaCods(v.pecas))return null;if(["feitas","excluidas","incluidas","pecasPlano","retirar","avulsas"].some(k=>v[k]!=null&&!listaCods(v[k])))return null;
     if(v.plano!=null&&!(Array.isArray(v.plano)&&v.plano.every(x=>x&&typeof x==="object"&&listaCods(x.pecas))))return null;
     if(v.feedbacks!=null&&!(Array.isArray(v.feedbacks)&&v.feedbacks.every(f=>f&&typeof f.texto==="string")))return null;
     if(v.previsao!=null&&!strs(v.previsao))return null;
-    textos(v,["destino","prog","temp","ida","bagagem","dicas","faltas","prevNota","criadoEm"],2000);v.dias=Math.min(60,Math.max(1,Math.round(Number(v.dias))||1));
-    if(Array.isArray(v.plano))v.plano.forEach(x=>textos(x,["titulo","porque"]));return v}
+    textos(v,["destino","prog","temp","ida","bagagem","dicas","faltas","prevNota","recado","modelo","criadoEm"],2000);delete v.anterior;delete v.rev;v.ativa=v.ativa===true;v.dias=Math.min(60,Math.max(1,Math.round(Number(v.dias))||1));
+    if(Array.isArray(v.plano))v.plano.forEach(x=>textos(x,["id","titulo","tipo","porque","ressalva","aviso"]));return v}
+  /* Look na tela e conversas: só com o nome certo, sem a versão anterior (o Desfazer não atravessa o backup) */
+  if(v.kind==="look_atual"){if(d.id!=="look_atual"||![v.principal,v.alternativa].every((l,i)=>l==null?i===1:typeof l==="object"&&listaCods(l.pecas)))return null;
+    [v.principal,v.alternativa].forEach(l=>{if(l)textos(l,["porque","ressalva"],600)});textos(v,["criadoEm","ocasiao","quando","local","localOrigem","temp","previsao","prevErro","falta","traje"],1500);
+    v.correcoes=[];v.recusas=listaDe(v.recusas).filter(x=>x&&typeof x.texto==="string"&&listaCods(x.codigos)).slice(0,12);v.avisos=listaDe(v.avisos).filter(x=>typeof x==="string");delete v.anterior;delete v.anteriores;delete v.rev;return v}
+  if(v.kind==="conversa"){if(!["conversa_look","conversa_viagem"].includes(d.id)||!Array.isArray(v.msgs))return null;
+    return {kind:"conversa",msgs:v.msgs.filter(m=>m&&typeof m.texto==="string").slice(-40).map(m=>({de:m.de==="eu"?"eu":"ele",texto:m.texto.slice(0,3000),...(m.pergunta===true?{pergunta:true}:{}),...(m.marco===true?{marco:true}:{})}))}}
   if(v.kind==="sugestoes")return Array.isArray(v.lista)&&v.lista.every(x=>x&&typeof x.data==="string"&&listaCods(x.pecas)&&(x.principal==null||listaCods(x.principal)))?v:null;
   if(v.kind==="lacunas"){const okS=x=>x==null||typeof x==="string";
     if(!(Array.isArray(v.lista)&&v.lista.every(x=>x&&typeof x.data==="string"&&typeof x.texto==="string"&&okS(x.item)&&okS(x.cor)&&okS(x.tecido)&&okS(x.motivo))))return null;
@@ -168,7 +174,8 @@ async function restaurar(docs,fotos){
     function remapear(v){
       if(v.kind==="peca"){if(v.terno)v.terno=m(v.terno)}
       else if(v.kind==="look"||v.kind==="fora_hoje")v.pecas=ml(v.pecas);
-      else if(v.kind==="viagem"){["pecas","feitas","excluidas","incluidas","pecasPlano","retirar"].forEach(k=>{if(v[k])v[k]=ml(v[k])});if(Array.isArray(v.plano))v.plano.forEach(x=>{x.pecas=ml(x.pecas)})}
+      else if(v.kind==="viagem"){["pecas","feitas","excluidas","incluidas","pecasPlano","retirar","avulsas"].forEach(k=>{if(v[k])v[k]=ml(v[k])});if(Array.isArray(v.plano))v.plano.forEach(x=>{x.pecas=ml(x.pecas)})}
+      else if(v.kind==="look_atual"){[v.principal,v.alternativa].forEach(l=>{if(l)l.pecas=ml(l.pecas)});v.recusas.forEach(x=>{x.codigos=ml(x.codigos)})}
       else if(v.kind==="sugestoes")v.lista.forEach(x=>{["pecas","principal","alternativa"].forEach(k=>{if(x[k])x[k]=ml(x[k])})});
       else if(v.kind==="pedido"){if(v.recusadas)v.recusadas=ml(v.recusadas)}
       else if(v.kind==="tendencia_rev"){v.pecas.forEach(x=>{x.code=m(x.code)});if(v.dispensadas)v.dispensadas=ml(v.dispensadas)}

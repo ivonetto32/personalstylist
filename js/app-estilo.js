@@ -17,6 +17,8 @@ const temLegado=pf=>LEGADO.some(k=>pf&&typeof pf[k]==="string"&&pf[k].trim()&&k!
 function copiaPerfil(){const v={...juntaLegado(state.perfil),kind:"perfil"};delete v._id;return v}
 function fillPerfil(){const pf=juntaLegado(state.perfil);PF.forEach(k=>$("#pf-"+k).value=pf[k]||"");$("#pf-modo").value=fem()?"feminino":"masculino";
   const lg=$("#pf-legado");if(lg){lg.textContent=temLegado(state.perfil)?"Juntei nestes campos o texto dos campos antigos (trabalho, estilo, acessórios, biotipo e cartela). Confira, apague o que sobrar e toque em Salvar estilo.":"";lg.classList.toggle("hidden",!lg.textContent)}
+  /* Observações guardadas de críticas antigas: não vão mais para os looks (desde 29/12/2026); o campo só aparece se houver texto */
+  $("#pf-aprend-box").classList.toggle("hidden",!String(pf.aprendizados||"").trim());
   if(!state.current)mostrarOnde()}
 /* O formulário acompanha o perfil salvo (inclusive mudanças feitas em outro aparelho), exceto enquanto está sendo editado */
 PF.forEach(k=>$("#pf-"+k).addEventListener("input",()=>{state.perfilDirty=true}));
@@ -24,8 +26,7 @@ PF.forEach(k=>$("#pf-"+k).addEventListener("input",()=>{state.perfilDirty=true})
 function perfilTxt(){const pf=juntaLegado(state.perfil);return `PERFIL
 Sobre a pessoa e o estilo (inclusive o traje do trabalho): ${pf.sobre||"-"}
 Cores e peças que prefere ou evita: ${pf.cores||"-"}
-Caimento: ${pf.caimento||"-"}
-Observações aprendidas com críticas anteriores (respeite todas): ${pf.aprendizados||"-"}`}
+Caimento: ${pf.caimento||"-"}`}
 $("#salvarPerfil").onclick=async()=>{
   if(!state.col)return;const v={kind:"perfil"};PF.forEach(k=>v[k]=$("#pf-"+k).value.trim());v.cidade=v.cidade.slice(0,60);
   if(!["masculino","feminino"].includes(v.modo))v.modo="masculino";

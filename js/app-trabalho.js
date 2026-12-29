@@ -16,7 +16,6 @@ const ehGravata=p=>!!p&&p.cat==="A"&&subOf(p)==="Gravatas";
 const livreTrib=p=>!!p&&(fem()?(p.cat==="A"||p.cat==="L"):p.cat==="A"&&["Cintos","Relógios","Óculos"].includes(subOf(p)));
 const okTribP=p=>!!p&&(!!p.tribunal||livreTrib(p));
 const REGRA_TERNO_M=`Peças que "formam terno com" outra são paletó e calça do mesmo terno. O paletó pode ir sozinho, com outras calças, quando a ocasião pedir algo menos formal. A calça do terno só entra no look junto com o próprio paletó: nunca com outro blazer nem sem paletó. Exceção: a calça marcada no inventário com "calça pode ir separada" (terno de algodão ou malha) também pode ir com outro blazer ou sem paletó, como uma chino.`;
-const regraTerno=()=>fem()?`Peças que "formam conjunto com" outra são partes do mesmo conjunto (por exemplo, blazer e calça ou saia): podem ir juntas, como conjunto, ou separadas, combinadas com outras peças.`:REGRA_TERNO_M;
 const RE_SEM_BLZ=/\bsem\s+(o\s+)?(blazer|palet[oó])|\btir(a|ar|e)\s+o\s+(blazer|palet[oó])/i;
 /* Calças de terno que estão no look sem o próprio paletó */
 function calcaSemPaleto(codes){if(fem())return [];const s=new Set(codes);return codes.filter(c=>{const p=byCode(c);return !!p&&p.cat==="P"&&!!p.terno&&!p.ternoSep&&!s.has(p.terno)&&!!byCode(p.terno)})}

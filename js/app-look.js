@@ -1,4 +1,5 @@
-/* Aba Look: pedido, quando, onde, previsão, montagem do look e ações */
+/* Aba Look: previsão, montagem por regras (formulário), o look na tela (com ou sem IA) e ações.
+   Com a IA ativa, quem pede o look é a conversa (app-conversa.js); o formulário daqui fica para o uso sem IA. */
 
 /* Limites de Quando: até 16 dias, contando hoje (o alcance da previsão); refeitos se o app passar da meia-noite aberto */
 function limitesQuando(){const q=$("#quando");q.min=today();q.max=today(15);if(!q.value||q.value<today())q.value=today();syncQuando()}
@@ -53,8 +54,6 @@ async function buscarPrevisao(local,quando){
 }
 /* Condições de agora e próximas horas (só para pedidos de hoje): vêm junto com a previsão, sem nova consulta */
 function agoraEHoras(local){const c=agoraCache[chaveCidade(local)];return c&&Date.now()-c.em<2*3600e3?c.txt:""}
-/* Regras de bagagem para a mala */
-const BAG={mao:"só mala de mão (até cerca de 10 kg): mala enxuta ao máximo, no máximo 2 pares de sapatos (um deles no pé), repita calças e blazers, prefira peças que não amassam; diga em dicas o que vestir no deslocamento (o blazer e o sapato mais pesado)",mao_mochila:"mala de mão (até cerca de 10 kg) mais uma mochila como item pessoal: as roupas e os sapatos vão na mala de mão, com no máximo 2 pares de sapatos (um deles no pé); a mochila dá um pouco de folga para peças pequenas e dobráveis (gravatas, cintos, camisetas, roupa de treino), então pode haver um pouco mais de variedade que só com a mala de mão; prefira peças que não amassam e diga em dicas o que vai na mochila e o que vestir no deslocamento",mao_desp:"mala de mão e mala despachada: pode haver mais variedade, até 3 pares de sapatos; ternos vão na despachada, de preferência em porta-terno",carro:"viagem de carro, sem limite de peso: ternos podem ir pendurados ou em porta-terno; ainda assim, mala sem exageros"};
 /* Previsão diária do destino para a aba Viagem (até 16 dias) */
 async function previsaoViagem(local,ida,dias){
   const r=await obterDias(local);
@@ -74,7 +73,7 @@ function cidadeDoPedido(t){
   return "";
 }
 function ondeDoLook(ocasiao){
-  const vg=state.viagem&&state.viagem.ativa?state.viagem:null,c=cidadeDoPedido(ocasiao);
+  const vg=viagemNoDia($("#quando").value||today()),c=cidadeDoPedido(ocasiao);
   if(c)return {local:c,origem:"citada no pedido"};
   if(vg&&vg.destino)return {local:vg.destino,origem:"destino da viagem"};
   const pc=String((state.perfil&&state.perfil.cidade)||"").trim();
@@ -105,7 +104,7 @@ let preTimer=null;
 function preConsultar(){clearTimeout(preTimer);preTimer=setTimeout(()=>{
   if(!state.col||state.montando||state.emMontagem)return;
   const oc=$("#ocasiao").value.trim();if(oc.length<4)return;
-  const vg=state.viagem&&state.viagem.ativa;const quando=$("#quando").value||today();
+  const quando=$("#quando").value||today();
   try{const local=ondeDoLook(oc).local;
     if(!$("#temp").value&&local)preBusca("prev|"+local+"|"+quando,()=>previsaoCompleta(local,quando)).catch(()=>{});
   }catch{}
@@ -115,18 +114,17 @@ mostrarOnde();
 
 /* Look completo: vestido (ou macacão), ou parte de cima com calça, saia, short ou bermuda; e sapato */
 function lookCompleto(cats){return cats.has("S")&&(cats.has("V")||(["C","K","O"].some(k=>cats.has(k))&&["P","B","J"].some(k=>cats.has(k))))}
-/* Regras gerais do look, por modo */
-function regrasLookTxt(){
-  if(!fem())return `Regras: cada look tem parte de cima, calça e sapato; inclua casaco ou malha se o frio ou a formalidade pedirem. ${TXT_CALOR} ${TXT_SAPATO} Sempre que houver cinto no inventário, todo look com calça de passantes leva cinto, da mesma família de cor do sapato (marrom ou caramelo com sapato marrom, preto com sapato preto; um cinto reversível serve para as duas cores, e então diga no porque qual lado usar). Se houver relógio no inventário, inclua um em todo look: pulseira de couro acompanhando cinto e sapato (marrom com marrom, preto com preto), pulseira de aço combina com tudo; relógio social no trabalho e em ocasiões formais, esportivo ou smartwatch no fim de semana e em atividades físicas. Inclua óculos de sol em looks de passeio, viagem ou atividade ao ar livre quando o clima indicar sol ou poucas nuvens. Quando o clima trouxer as condições de agora e por hora, vista para o dia inteiro: se a manhã for bem mais fria que a tarde, use camadas que possam ser tiradas (blazer, suéter fino), e preveja proteção para chuva no horário em que ela estiver prevista; mencione isso no porque. Seja franco: combine cores e formalidade com bom gosto. Se faltar no guarda-roupa uma peça de roupa, sapato ou acessório de vestir que faria diferença para esta ocasião, descreva em "lacuna": "item" com o tipo da peça em 2 a 5 palavras, sem cor (ex.: "camisa de passeio manga curta"), "cor" com as cores sugeridas que favorecem ele (pela cartela de cores do perfil, se houver), "tecido" com o tecido ideal e "motivo" com uma frase curta sobre quando ela serviria. Pense como assessor atual: não sugira peças datadas (como camisa social de manga curta). Guarda-chuva, capa, avisos de clima e conselhos não são lacunas: vão no porque. Se nada faltar, deixe "lacuna" com campos vazios.`;
-  return `Regras: cada look tem parte de cima e parte de baixo (calça, saia, short ou bermuda) OU um vestido ou macacão (categoria V, que já vale pelas duas), e sapato; inclua casaco, blazer ou malha se o frio ou a formalidade pedirem. ${TXT_CALOR} Respeite o estilo, as cores que a favorecem, o caimento e os acessórios que ela prefere (perfil): o look deve parecer dela, não um look genérico. Equilibre proporções (peça ampla com peça ajustada; cintura marcada quando o perfil pedir) e estampas (no máximo uma estampa protagonista).
-ACESSÓRIOS (ela valoriza muito): todo look leva acessórios do inventário que conversem entre si, com o look e com a ocasião. Inclua uma bolsa (categoria L) adequada à ocasião e ao tamanho do dia (estruturada no trabalho, transversal ou menor no passeio, clutch ou carteira à noite). Escolha um ponto de destaque (brinco, colar, lenço ou pulseira) e deixe o resto discreto: brinco grande pede colar discreto ou nenhum; colar marcante pede brinco pequeno. Mantenha os metais coerentes (dourado com dourado, prateado com prateado), salvo se o perfil disser outra coisa. Use cinto quando ele marcar a cintura ou completar o look; relógio se combinar; óculos de sol em passeio ou viagem com sol; lenço ou acessório de cabelo quando valorizar. Em academia e atividades físicas, poucos ou nenhum acessório. No porque, diga em poucas palavras qual acessório é o destaque.
-Quando o clima trouxer as condições de agora e por hora, vista para o dia inteiro: camadas que possam ser tiradas se a manhã for mais fria, e proteção para chuva no horário previsto; mencione no porque. Seja franca: combine cores, proporções e formalidade com bom gosto e com as tendências atuais quando combinarem com ela. Se faltar no guarda-roupa uma peça ou um acessório que faria diferença para esta ocasião (inclusive bolsa, brinco, colar ou sapato), descreva em "lacuna": "item" com o tipo da peça em 2 a 5 palavras, sem cor (ex.: "brinco de argola média", "bolsa transversal pequena"), "cor" com as cores sugeridas que a favorecem (pela cartela de cores do perfil, se houver), "tecido" com o material ideal e "motivo" com uma frase curta sobre quando serviria. Não sugira peças datadas. Guarda-chuva, avisos de clima e conselhos não são lacunas: vão no porque. Se nada faltar, deixe "lacuna" com campos vazios.`;
-}
 /* Mostra o modo de usar com o rótulo "Como usar" */
 function comoUsar(texto){
   const w=document.createElement("p");w.className="why";
   if(texto){const b=document.createElement("strong");b.textContent="Como usar: ";w.append(b,document.createTextNode(texto))}
   return w;
+}
+/* Ressalva: o problema que sobrou no look ("" quando a IA escreve que não há) */
+function linhaRessalva(t){const x=elem("p",null,"why ressalva");x.append(elem("strong","Ressalva: "),t);return x}
+function normRessalva(v){
+  const t=typeof v==="string"?v.replace(/\s+/g," ").trim().replace(/^ressalva:\s*/i,""):"";
+  return /^(?:-|n\/a|(?:nenhuma?|sem|n[aã]o h[aá])(?: ressalvas?)?)?\.?$/i.test(t)?"":t.slice(0,240);
 }
 /* Ocasiões fora do trabalho em que a calça continua mesmo no calor (texto sem acento) */
 const RE_FORMAL_CASUAL=/jantar|restaurante|teatro|casamento|formatura|cerimonia|festa|evento|reuniao|entrevista|igreja|missa|culto|aniversario|gala|velorio|batizado|posse|solenidade|congresso|seminario|palestra/;
@@ -136,16 +134,7 @@ const RE_SIMPLES=/academia|treino|muscula|corrida|caminhada|mercado|(?<!-)\bfeir
 function salvarDiag(d){if(!d||!state.col)return;try{d.total_ms=Date.now()-new Date(d.em).getTime();
   const lista=[...((state.diagnostico&&Array.isArray(state.diagnostico.lista))?state.diagnostico.lista:[]),d].slice(-40);
   state.diagnostico={kind:"diagnostico",lista};state.col.doc("diagnostico").set({kind:"diagnostico",lista}).catch(()=>{})}catch{}}
-/* IA sobrecarregada (desde 14/12/2026): no Montar look, tenta de novo depois de 3 s e de 8 s; se ainda falhar,
-   monta pelas regras do app e avisa. Os testes podem encurtar as esperas */
-const ESPERA_SOBRECARGA=[3000,8000];
-function esperarOuParar(ms,signal){return new Promise((ok,nao)=>{if(signal&&signal.aborted)return nao({code:"cancelled"});
-  const t=setTimeout(ok,ms);if(signal)signal.addEventListener("abort",()=>{clearTimeout(t);nao({code:"cancelled"})},{once:true})})}
-/* IA e modelo para o registro, também nas falhas (o detalhe do erro já vem sem a chave) */
-const iaRotulo=()=>{try{return String(IA.provedor()+(IA.modelo()?" "+IA.modelo():"")).slice(0,60)}catch{return ""}};
 /* Montar look */
-let ctl=null;
-$("#pararBtn").onclick=()=>ctl?.abort();
 $("#montarBtn").onclick=()=>montar();
 /* Data dita no pedido ("amanhã", "na sexta"), usada quando o campo Quando ficou em hoje */
 function dataDoTexto(t){
@@ -245,16 +234,14 @@ async function montar(critica,opts){
 /* Pedido em branco: look do dia a dia, como diz a Ajuda (até 17/12/2026 virava "dia de trabalho", com blazer, gravata e só peças do trabalho) */
 const PEDIDO_VAZIO="dia a dia";
 async function montarLook(critica,opts){
-  const st=$("#lookStatus"),out=$("#lookOut");const lookAnterior=state.current;limitesQuando();
+  const st=$("#lookStatus");const lookAnterior=state.current;limitesQuando();
   const t0=Date.now();let diag=null;
-  /* Com chave da API, o assessor (IA) monta; sem chave, ou se a pessoa pediu, as regras do próprio app */
-  const usarIA=IA.ativa()&&!(opts&&opts.regras);
   /* novo: Montar outro (com ou sem texto no campo de ajuste); sem novo, o texto é um ajuste do look atual */
   const novo=!!(opts&&opts.novo);if(critica!=null)critica=String(critica).trim().slice(0,500)||undefined;
   const avisos=[];
   if(!critica){const q=$("#quando");const d=dataDoTexto($("#ocasiao").value);
     if(d&&(q.value||today())===today()&&d!==today()&&d<=today(15)){q.value=d}}
-  const vg=state.viagem&&state.viagem.ativa?state.viagem:null;
+  const vg=viagemNoDia($("#quando").value||today());
   let disp=state.pieces.filter(p=>vg?(vg.pecas||[]).includes(p.code):!p.indisponivel);
   /* Regra: traje para o trabalho sempre com blazer ou paletó, em expediente comum ou evento.
      Só não vale no modo viagem ou se o pedido ou o ajuste disser "sem blazer". */
@@ -317,7 +304,7 @@ async function montarLook(critica,opts){
   /* Reunião, sessão ou evento no dia: marcado pela pessoa (no lugar da agenda) */
   const evento=!!$("#evento").checked||(!vg&&FORMAL.test(ocasiao)&&ehTrabalho(ocasiao)&&!/expediente/i.test(ocasiao));
   let previsao="",prevErro="",agenda=null;
-  const tarefas=[];let consPrev=false,consAg=false;
+  const tarefas=[];let consPrev=false;
   if(!temp&&!local)prevErro="Preencha a cidade em Meu estilo para usar a previsão do tempo.";
   if(!temp&&local){
     if(critica&&state.current&&state.current.previsao&&state.current.quando===quando&&state.current.local===local)previsao=state.current.previsao;
@@ -327,14 +314,8 @@ async function montarLook(critica,opts){
   }
   /* Dia de trabalho: com ou sem reunião, sessão ou evento (marcação da pessoa) */
   if(ehTrabalho(ocasiao)||evento)agenda={evento,dia:quando};
-  if(tarefas.length){const oq=[consPrev?"a previsão do tempo":"",consAg?"":""].filter(Boolean).join(" e ");
-    st.classList.remove("hidden");st.textContent=oq?"Consultando "+oq+"…":"Preparando…";await Promise.all(tarefas)}
+  if(tarefas.length){st.classList.remove("hidden");st.textContent=consPrev?"Consultando a previsão do tempo…":"Preparando…";await Promise.all(tarefas)}
   const msConsultas=Date.now()-t0;
-  const agendaTxt=!agenda?"":fem()?(agenda.evento
-    ?"DIA DE REUNIÃO, SESSÃO OU EVENTO (marcado por ela): o look principal e a alternativa devem ser mais formais e elegantes (alfaiataria, conjunto, vestido ou saia midi com blazer), com sapato, bolsa e acessórios à altura, sem exagero.\n"
-    :"Ela não marcou reunião, sessão ou evento neste dia: é expediente comum, salvo se o pedido disser outra coisa.\n"):agenda.evento
-    ?"DIA DE REUNIÃO, SESSÃO OU EVENTO (marcado por ele): é dia de terno. O look principal e a alternativa devem ser terno completo (paletó e calça que formam terno, entre as peças de trabalho), com camisa social e gravata.\n"
-    :"Ele não marcou reunião, sessão ou evento neste dia: é expediente comum, salvo se o pedido disser outra coisa.\n";
   /* Só as peças pertinentes ao pedido (fora do modo viagem): as de usos especiais (academia, praia, jogo…) só quando o pedido cita o uso; peças de inverno fora dos dias quentes e de verão fora dos dias frios; com máxima a partir de CALOR_SEM_CASACO (25 °C), nenhum casaco, jaqueta ou malha, só o blazer exigido no trabalho */
   const usosPedido=(state.usos||[]).filter(u=>citaUso(ocasiao,u));
   let calorSemCalca=false;
@@ -419,34 +400,12 @@ async function montarLook(critica,opts){
   /* Cores recusadas: se todas as opções que sobraram do grupo têm a cor, voltam as de outra cor que estavam fora por descanso ou rodízio */
   if(coresRec.length){const base=state.pieces.filter(p=>(vg?(vg.pecas||[]).includes(p.code):!p.indisponivel)&&!foraHoje.includes(p.code)&&okTrib(p));
     disp=aplicarCores(disp,coresRec,avisos,aplicarRecusas(base,recusadas,tiposRec,null))}
-  const lim=today(-13);
-  /* Só os códigos que ainda podem entrar: código fora do inventário no pedido leva a IA a copiá-lo (desde 04/12/2026) */
-  const noInv=new Set(disp.map(p=>p.code));
-  const usados=state.looks.flatMap(l=>{const cs=(l.pecas||[]).filter(c=>noInv.has(c)&&!/^A/.test(c));return cs.length>=2?usosDe(l).filter(dt=>dt>=lim).map(dt=>dt+": "+cs.join(", ")):[]}).sort();
   /* Variedade: peças já sugeridas para a mesma data (sem uso registrado não contam para outros dias) e rodízio das que não aparecem há mais tempo */
   const sugs=((state.sugestoes&&state.sugestoes.lista)||[]);
   const sugRecentes=[...new Set(sugs.filter(s=>(s.quando||s.data)===quandoBase).flatMap(s=>s.pecas||[]))].filter(c=>disp.some(p=>p.code===c)&&!/^A/.test(c));
   const visto={};
   state.looks.forEach(l=>{const us=usosDe(l);const d=us[us.length-1]||(l.criadoEm||"").slice(0,10);(l.pecas||[]).forEach(c=>{if(d&&(!visto[c]||d>visto[c]))visto[c]=d})});
-  /* Rodízio por categoria: até 7 peças esquecidas de cada tipo (empate entre nunca usadas é sorteado) */
-  const rodizio=["C","V","J","P","B","K","L","O"].flatMap(cat=>disp.filter(p=>p.cat===cat&&!sugRecentes.includes(p.code)).map(p=>({p,r:Math.random()})).sort((a,b)=>(visto[a.p.code]||"0000").localeCompare(visto[b.p.code]||"0000")||a.r-b.r).slice(0,7).map(x=>x.p.code));
-  const pf=state.perfil;
-  /* Inventário enxuto (desde 04/12/2026): sem "lisa" e "todas", detalhe com limite e a marca de trabalho só quando ainda faz diferença */
   const ehTrab=ehTrabalho(ocasiao);
-  const inv=disp.map(p=>invLineCurta(p,ehTrab&&!trabTrib)).join("\n");
-  /* Outras peças do guarda-roupa (desde 18/12/2026): as que ficaram fora deste look (descanso, rodízio, clima, ocasião, indisponíveis)
-     vão só como tipo e cor, sem código, para a IA não apontar como lacuna o que a pessoa já tem */
-  const noDisp=new Set(disp.map(p=>p.code));
-  const outras=uniq(state.pieces.filter(p=>!noDisp.has(p.code)&&p.cat!=="A"||(!noDisp.has(p.code)&&ehGravata(p))).map(p=>[p.nome,p.cor].map(x=>String(x||"").trim()).filter(Boolean).join(" ").toLowerCase()).filter(Boolean));
-  const outrasTxt=outras.length?`
-OUTRAS PEÇAS ${fem()?"DELA":"DELE"} (fora deste look por descanso, rodízio, clima, ocasião ou indisponibilidade; não use no look, mas considere antes de apontar uma lacuna: o que está aqui ele já tem):
-${outras.join("; ")}
-`:"";
-  const regraTrib=trabTrib?`Todas as peças do inventário (fora cintos, relógios e óculos) foram marcadas por ele como adequadas ao trabalho, inclusive as de formalidade 3 (como calças chino): varie entre elas e não se limite às mais formais. No expediente comum, calça chino ou social com camisa social e blazer é a base; de vez em quando, sobretudo em dias frios ou em semanas com poucos eventos, o terno completo também pode entrar, para os ternos não ficarem parados (com terno completo, a gravata vai no look). Em sessão, reunião formal ou evento, o terno completo é obrigatório.
-`:ehTrab&&disp.some(p=>p.tribunal)?`Peças marcadas com "trabalho: sim" são as que o usuário considera adequadas para trabalhar. Quando a ocasião for no trabalho, use SOMENTE essas peças; nas demais ocasiões, use qualquer peça. Exceção: cintos, relógios e óculos não precisam de marcação e podem ser usados em qualquer ocasião. Todas as peças marcadas foram escolhidas por ele como adequadas ao trabalho, inclusive as de formalidade 3 (como calças chino): varie entre elas e não se limite às mais formais. No expediente comum, calça chino ou social com camisa social e blazer é a base; de vez em quando, sobretudo em dias frios ou em semanas com poucos eventos, o terno completo também pode entrar, para os ternos não ficarem parados (com terno completo, a gravata vai no look). Em sessão, reunião formal ou evento, o terno completo é obrigatório.
-`:"";
-  const regraTribF=fem()&&trabTrib?`Peças marcadas com "trabalho: sim" são as que ela considera adequadas para trabalhar: na ocasião de trabalho, use SOMENTE essas peças de roupa e sapatos (bolsas e acessórios não precisam de marcação). Varie entre elas e não se limite às mais formais.
-`:"";
   if(trabTrib){const falta=[];
     if(!disp.some(p=>p.cat==="C"||p.cat==="V"||(p.cat==="K"&&!blz(p))))falta.push(fem()?"blusas ou vestidos":"camisas");
     if(!disp.some(p=>p.cat==="P"||p.cat==="J"||p.cat==="V"))falta.push(fem()?"calças, saias ou vestidos":"calças");
@@ -454,59 +413,9 @@ ${outras.join("; ")}
     if(falta.length)avisos.push("Entre as peças marcadas para o trabalho e disponíveis hoje, faltam "+(falta.length>1?falta.slice(0,-1).join(", ")+" e "+falta[falta.length-1]:falta[0])+". O look veio só com peças de trabalho; marque mais peças ou libere alguma que esteja fora.")}
   const exigeBlz=trabBlz&&disp.some(blz);
   if(trabBlz&&!exigeBlz)avisos.push("Nenhum blazer disponível para o trabalho (todos fora ou indisponíveis). O look veio sem blazer.");
-  const regraBlazer=exigeBlz?`REGRA FIXA DELE: todo traje para o trabalho leva blazer, no expediente comum ou em evento, inclusive em dia quente. O look principal e a alternativa precisam ter um blazer ou um paletó de terno (categoria K: ${disp.filter(blz).map(p=>p.code).join(", ")}). Em dia quente, escolha o blazer mais leve.
-`:"";
   const gravsDisp=disp.filter(ehGravata),exigeGrav=trabGrav&&gravsDisp.length>0;
   if(trabGrav&&!exigeGrav)avisos.push("Nenhuma gravata disponível para o trabalho (marque gravatas para o trabalho ou libere alguma). O look veio sem gravata para levar junto.");
-  const regraGrav=exigeGrav?`REGRA FIXA DELE: todo look para o trabalho leva UMA gravata (categoria A: ${gravsDisp.map(p=>p.code).join(", ")}), no principal e na alternativa, mesmo fora de dia de terno: se ele não for usá-la, ela vai junto para uma reunião de última hora. Escolha a gravata que combine com a camisa e o blazer do look. Sem terno completo, diga no porque que a gravata é para levar junto. Se ele pedir "sem gravata", entenda que não vai usá-la no corpo: continue com a gravata em "pecas", para levar junto, e não a registre em "recusadas" nem "gravata" em "tipos_recusados".
-`:"";
-  const prev=state.current;
-  const crit=critica&&(prev||novo)?(novo?`
-${prev?"LOOKS ANTERIORES (não repita estas combinações; as peças que já saíram do inventário não aparecem aqui):\nPrincipal: "+(prev.principal.pecas.filter(c=>noInv.has(c)).join(", ")||"-")+"\nAlternativa: "+(prev.alternativa.pecas.filter(c=>noInv.has(c)).join(", ")||"-")+"\n":""}PEDIDO DO USUÁRIO PARA ESTE NOVO LOOK (trate como crítica aos anteriores): ${critica}
-Monte dois looks NOVOS, diferentes dos anteriores, seguindo esse pedido. `:`
-LOOK ANTERIOR
-Principal: ${prev.principal.pecas.filter(c=>noInv.has(c)).join(", ")||"-"}
-Alternativa: ${prev.alternativa.pecas.filter(c=>noInv.has(c)).join(", ")||"-"}
-Ele está vendo o look ${lookAlvo==="alternativa"?"ALTERNATIVO":"PRINCIPAL"}: a crítica é sobre esse look.
-CRÍTICA DO USUÁRIO: ${critica}
-Isto é um AJUSTE, não um look novo: parta dos looks anteriores, mantenha todas as peças que a crítica não mencionou e troque ou acrescente só o que ela pedir. No outro look, troque só se a mesma crítica valer para ele (ex.: a mesma combinação que ele não gosta). Em "não gosto de X com Y", troque X e mantenha Y; Y não vai em "recusadas" nem em "tipos_recusados". Se a crítica recusar uma cor (ex.: "sapato preto"), a peça nova não pode ter essa cor. Só monte um look diferente se a crítica pedir isso explicitamente. `)+`Se a crítica disser que uma peça está indisponível por agora (lavanderia, suja, sem passar, emprestada, molhada), apenas troque essa peça por outra equivalente do inventário, liste o código dela em "indisponiveis" e NÃO registre isso em "correcoes" nem em "aprendizado": é uma situação temporária, não uma característica da peça. Se ela corrigir um dado de uma peça (cor, formalidade, estação) ou revelar uma característica dela (ex.: esquenta muito, está justa), registre em "correcoes". Se revelar um gosto, uma regra ou uma preferência dele que pode valer em outros looks (ex.: "não gosto de X com Y", "prefiro…", "nunca…", "muito formal para…", "essa cor não combina com…"), resuma em "aprendizado" numa frase curta e geral, sem códigos de peça quando der; só deixe vazio se a crítica tratar apenas deste look (ex.: "troca a C39") ou se o perfil já disser isso.
-`:"";
-  const hist=(ped.criticas||[]).length||recusadas.size||tiposRec.length||coresRec.length?`
-PEDIDOS ANTERIORES DELE PARA ESTE LOOK (todos continuam valendo; se conflitarem, vale o mais recente)
-${(ped.criticas||[]).map((c,i)=>(i+1)+". "+c).join("\n")||"-"}
-Peças que ele recusou (já retiradas do inventário; nunca use): ${[...recusadas].join(", ")||"nenhuma"}
-Tipos de peça que ele recusou (nunca use peças desse tipo): ${tiposRec.join(", ")||"nenhum"}
-${coresRec.length?"Cores que ele recusou neste pedido (peças assim já saíram do inventário): "+coresRec.map(x=>NOME_GRUPO_AJ[x.g]+" "+x.cor).join(", ")+"\n":""}`:"";
-  const prompt=`Você é o assessor de moda pessoal de um homem. Monte DOIS looks completos usando SOMENTE as peças do inventário abaixo, citadas pelo código: o principal e uma alternativa. A alternativa é obrigatória e deve ser outra combinação para a mesma ocasião (troque pelo menos a parte de cima ou a calça); só repita peças do principal quando não houver outra opção no inventário.
-
-${perfilTxt()}
-
-PEDIDO
-Ocasião: ${ocasiao}
-${vg?"Ele está em viagem ("+vg.destino+") e só tem consigo as peças do inventário abaixo.\n":""}Quando: ${nomeDia(quando)}, em ${local}
-Clima: ${temp?temp+" °C":(previsao||"não informado")}${tempo?"; tempo informado por ele: "+tempo:""}
-${agendaTxt}
-LOOKS USADOS NOS ÚLTIMOS DIAS (evite repetir as mesmas combinações):
-${usados.join("\n")||"nenhum"}
-
-VARIEDADE (ele pediu para variar mais)
-Peças já sugeridas para esta mesma data (evite-as; use alternativas equivalentes sempre que houver): ${sugRecentes.join(", ")||"nenhuma"}
-Peças há mais tempo sem aparecer em looks (prefira-as quando combinarem com a ocasião): ${rodizio.join(", ")||"-"}
-
-INVENTÁRIO (código | nome | cor | tecido | estampa | formalidade | estação | detalhe | obs; estampa lisa e estação "todas" não aparecem)
-${inv}
-${outrasTxt}
-${regraBlazer}${regraGrav}${fem()?regraTribF:regraTrib}${regraTerno()}
-${regrasLookTxt()}${lacTxt()}
-${comoUsarTxt()}
-${hist}${crit}
-Responda só com JSON neste formato:
-{"principal":{"pecas":["K02","C07","P03","A04","S01"],"porque":"como usar, em até duas frases curtas"},"alternativa":{"pecas":["C05","P01","A04","S03"],"porque":"como usar, em até duas frases curtas"},"lacuna":{"item":"","cor":"","tecido":"","motivo":""},"correcoes":[{"code":"C07","cor":"","formalidade":0,"estacao":"","obs":""}],"aprendizado":"","indisponiveis":[],"recusadas":[],"tipos_recusados":[]}
-(Sem crítica, deixe "correcoes", "recusadas" e "tipos_recusados" como [] e "aprendizado" vazio. Com crítica: em "recusadas", os códigos das peças que a crítica atual manda tirar ou trocar porque ele não as quer (as indisponíveis vão só em "indisponiveis"); em "tipos_recusados", os tipos de peça que ele recusou, em uma ou duas palavras como aparecem nos nomes do inventário (ex.: "camiseta", "polo", "jeans", "moletom"). Nenhuma peça recusada, nesta crítica ou nas anteriores, pode aparecer no look principal nem na alternativa. Use somente códigos do INVENTÁRIO acima, nunca da lista de looks usados.)`;
-  /* Todos os pedidos vão ao modelo padrão desde 16/12/2026; "simples" fica só no registro do diagnóstico */
-  const simples=!vg&&!ehTrab&&!critica&&RE_SIMPLES.test(ocasiao);
-  const tier0="default";/* modelo rápido desligado em 16/12/2026: seguia pior o perfil e as regras */
-  diag={em:new Date().toISOString(),modo:usarIA?"ia":"regras",tipo:ehTrab?"trabalho":simples?"simples":"outro",viagem:!!vg,ajuste:!!critica,novo,pecas:disp.length,rodizio_fora:foraRodizio,caracteres:usarIA?prompt.length:0,consultas_ms:msConsultas,tentativas:[],motivos:[],correcoes:[]};
+  diag={em:new Date().toISOString(),modo:"regras",tipo:ehTrab?"trabalho":!vg&&!critica&&RE_SIMPLES.test(ocasiao)?"simples":"outro",viagem:!!vg,ajuste:!!critica,novo,pecas:disp.length,rodizio_fora:foraRodizio,consultas_ms:msConsultas,tentativas:[],motivos:[],correcoes:[]};
   /* Montagem por regras: mesmas peças filtradas acima, clima tirado da previsão ou do que foi informado */
   const numDe=(re,t)=>{const m=re.exec(t||"");return m?Number(m[1]):null};
   const climaR={maxT:temp?Number(temp):numDe(/máxima (-?\d+)/,previsao),minT:temp?Number(temp):numDe(/mínima (-?\d+)/,previsao),
@@ -517,13 +426,12 @@ Responda só com JSON neste formato:
     manter:new Set(critica&&!novo&&lookAnterior?[...((lookAnterior.principal||{}).pecas||[])]:[]),
     evitar:novo&&lookAnterior?[...((lookAnterior.principal||{}).pecas||[]),...((lookAnterior.alternativa||{}).pecas||[])]:[],
     usoAlvo:p=>usosEsp(p).some(u=>usosPedido.includes(u)),usoPraiaTreino:usosPedido.length>0,seed:Date.now()+tent});
-  ctl=new AbortController();$("#montarBtn").disabled=true;$("#pararBtn").classList.toggle("hidden",!usarIA);
-  st.classList.remove("hidden");st.textContent=!usarIA?"Montando o look pelas regras do app…":"Montando o look… costuma levar de 10 a 40 segundos.";out.innerHTML="";
+  $("#montarBtn").disabled=true;st.classList.remove("hidden");st.textContent="Montando o look pelas regras do app…";
   try{
     state.montando=true;
     const arr=x=>Array.isArray(x)?x:[];
     const codOk=c=>typeof c==="string"&&!!byCode(c);
-    let r,res,recNow=[],tiposNow=[],ruins=[],extra="",altOk=false,blzOk=false,gravOk=false,okSetUlt=new Set();
+    let r,res,recNow=[],tiposNow=[],ruins=[],altOk=false,blzOk=false,okSetUlt=new Set();
     const temBlz=c=>{const p=byCode(c);return !!p&&blz(p)};
     /* A alternativa vale se tiver parte de cima, calça ou bermuda e sapato e não for igual ao principal */
     const altValida=x=>{const a=x.alternativa.pecas,cats=new Set(a.map(c=>c[0]));
@@ -541,24 +449,9 @@ Responda só com JSON neste formato:
         if(!cand.length)return;
         l.pecas.push(cand[0].code);diag.correcoes.push("troca "+c+">"+cand[0].code)});
     };
-    let sobrecargas=0,viaRegras=false;
+    /* Se o principal sair incompleto, tenta outra combinação uma vez; o que ainda faltar, o app completa abaixo */
     for(let tent=0;tent<2;tent++){
-      const tier=tent?"default":tier0,ti=Date.now(),comIA=usarIA&&!viaRegras;
-      try{r=comIA?await jsonDoAssessor(prompt+extra+FIM_JSON,{signal:ctl.signal,modelTier:tier},"principal"):porRegras(tent);diag.tentativas.push({modelo:comIA?tier:"regras",...(comIA?{ia:IA.provedor()+" "+IA.ultimoModelo()}:{}),ms:Date.now()-ti,ok:true})}
-      catch(e){diag.tentativas.push({modelo:comIA?tier:"regras",...(comIA?{ia:iaRotulo()}:{}),ms:Date.now()-ti,ok:false,erro:String((e&&e.code)||"erro").slice(0,30),...(e&&e.detalhe?{detalhe:String(e.detalhe).slice(0,120)}:{})});
-        /* IA sobrecarregada: espera e tenta de novo (3 s, depois 8 s); se continuar, monta pelas regras e avisa */
-        if(comIA&&e&&e.code==="overloaded"){
-          /* Se a IA reserva já foi tentada nesta volta, não repete: vai direto para as regras */
-          if(sobrecargas<ESPERA_SOBRECARGA.length&&!e.reservaTentada){const ms=ESPERA_SOBRECARGA[sobrecargas++];diag.motivos.push("sobrecarga");
-            st.textContent="O serviço de IA está sobrecarregado. Tentando de novo em "+Math.max(1,Math.round(ms/1000))+" s…";
-            await esperarOuParar(ms,ctl.signal);st.textContent="Montando o look… tentando de novo.";tent--;continue}
-          viaRegras=true;diag.modo="ia>regras";diag.motivos.push("sobrecarga: regras");$("#pararBtn").classList.add("hidden");
-          avisos.push((e.reservaTentada?"A IA principal e a IA reserva não responderam agora":"A IA está sobrecarregada agora (tentei "+(sobrecargas+1)+" vezes)")+": este look foi montado pelas regras do app. Para tentar de novo com a IA, toque em Outro daqui a pouco.");
-          st.textContent="Montando o look pelas regras do app…";tent--;continue}
-        /* Resposta fora do formato na primeira vez: pede de novo uma vez, no modelo padrão */
-        if(e&&e.code==="invalid_json"&&!tent){diag.motivos.push("formato");state.ultimaResposta="";
-          extra="\n\nATENÇÃO: a resposta anterior não veio como um único objeto JSON válido. Responda só com o objeto JSON, no formato pedido, sem nenhum texto fora dele.";continue}
-        throw e}
+      const ti=Date.now();r=porRegras(tent);diag.tentativas.push({modelo:"regras",ms:Date.now()-ti,ok:true});
       const indNow=arr(r.indisponiveis).filter(codOk);
       recNow=critica?arr(r.recusadas).filter(codOk):[];
       tiposNow=critica?arr(r.tipos_recusados).map(t=>String(t||"").trim()).filter(t=>t.length>=3&&t.length<=30&&semTipoGrav(t)).slice(0,5):[];
@@ -569,13 +462,8 @@ Responda só com JSON neste formato:
       trocar(pr,al,pr.fora,okSet,"no look principal");trocar(al,pr,al.fora,okSet,"na alternativa");
       res={principal:{pecas:pr.pecas,porque:pr.porque},alternativa:{pecas:al.pecas,porque:al.porque},lacuna:normLacuna(r.lacuna)};res.falta=textoLacuna(res.lacuna);
       if(ruins.length)diag.motivos.push("pecas fora: "+uniq(ruins).join(","));
-      /* Só pede de novo se o principal continuar sem parte de cima, calça ou bermuda e sapato; o resto o app corrige abaixo */
-      const pc=new Set(res.principal.pecas.map(c=>c[0]));
-      const prinOk=lookCompleto(pc);
-      if(prinOk)break;
+      if(lookCompleto(new Set(res.principal.pecas.map(c=>c[0]))))break;
       diag.motivos.push("principal incompleto");
-      extra=fem()?"\n\nATENÇÃO: o look principal veio incompleto. Ele precisa de vestido (ou macacão), ou de parte de cima com calça, saia, short ou bermuda, e de sapato.":"\n\nATENÇÃO: o look principal veio incompleto. Ele precisa de parte de cima (camisa, camiseta ou casaco), calça ou bermuda e sapato."
-        +(ruins.length?`\n\nATENÇÃO: a resposta anterior usou peças que não podem entrar (${uniq(ruins).join(", ")}): recusadas por ele, indisponíveis, em descanso ou fora do inventário. Refaça usando só o inventário acima, sem elas.`:"");
     }
     /* Ajuste que cita só alguns tipos de peça: o resto de cada look volta a ser o de antes (desde 18/12/2026) */
     if(ajuste&&gruposAlvo)["principal","alternativa"].forEach(k=>{
@@ -652,28 +540,18 @@ Responda só com JSON neste formato:
       const n=dt?Math.round((Date.parse(quandoBase)-Date.parse(dt))/864e5):-1;
       const quandoFoi=n<0?"":(usada?", usada ":", sugerida ")+(n===0?"hoje":n===1?"ontem":"há "+n+" dias");
       avisos.push("Repeti a "+code+(noPrin?"":" na alternativa")+quandoFoi+": todas as peças de "+(CATS[cat]||CAT_TODAS[cat]).toLowerCase()+" para esta ocasião foram usadas nos últimos dias, e ela é a que descansou mais.")});
-    if(!res.alternativa.pecas.length)avisos.push("O assessor não mandou alternativa desta vez. Toque em Montar outro para uma nova sugestão.");
+    if(!res.alternativa.pecas.length)avisos.push("Não sobraram peças para uma alternativa.");
     else if(!altOk)avisos.push("A alternativa veio incompleta ou igual ao principal. Se quiser outra, toque em Montar outro.");
     if(!blzOk)avisos.push("Um dos looks veio sem blazer. Toque em Montar outro ou peça o blazer no ajuste.");
-    state.current={...res,ocasiao,temp,previsao,prevErro,agenda,quando:quandoBase,local,localOrigem:ondeO.origem,notas:[],avisos};
-    state.askAberto=false;state.lookVer=ajuste?lookAlvo:"principal";state.feitos=new Set();
-    /* Guarda a lacuna apontada na lista única (sem repetir item; itens marcados como "Já tenho" não voltam) para o Resumo do guarda-roupa */
-    const lc=res.lacuna;
-    if(lc&&lc.item){const ch=chaveLac(lc.item),L=state.lacunas||{},ant=Array.isArray(L.lista)?L.lista:[],ign=Array.isArray(L.ignoradas)?L.ignoradas:[];
-      if(!ign.includes(ch)){
-        /* Lista única: se o item já está na lista, atualiza a mesma entrada (data, contagem e detalhes novos) em vez de repetir */
-        const i=ant.findIndex(x=>chaveLac(x.item||x.texto)===ch);let lista;
-        if(i>=0){const x=ant[i];if(x.data===today())lista=null;else{const n=(Number(x.n)||1)+1;
-          lista=ant.map((y,j)=>j===i?{...y,data:today(),n,cor:lc.cor||y.cor,tecido:lc.tecido||y.tecido,motivo:lc.motivo||y.motivo}:y)}}
-        else lista=[...ant,{data:today(),texto:lc.item,item:lc.item,cor:lc.cor,tecido:lc.tecido,motivo:lc.motivo,n:1}].slice(-60);
-        if(lista){state.lacunas={kind:"lacunas",lista,ignoradas:ign};state.col.doc("lacunas").set(state.lacunas).catch(()=>{})}}}
+    const feito={kind:"look_atual",...res,ocasiao,temp,previsao,prevErro,agenda,quando:quandoBase,local,localOrigem:ondeO.origem,avisos,traje:ehTrab||vgTrab?(evento?"terno":"expediente"):"livre",correcoes:[]};
+    state.askAberto=false;
+    guardarLacuna(res.lacuna);
     if(critica){
       ped.criticas=[...(ped.criticas||[]),critica.slice(0,500)].slice(-15);
       ped.recusadas=uniq([...(ped.recusadas||[]),...recNow]).slice(-40);
       ped.tipos=uniq([...(ped.tipos||[]),...tiposNow]).slice(-15);
       ped.cores=coresRec.slice(-10);
       const {_id:_x,...pd}=ped;state.col.doc("pedido").set({...pd,kind:"pedido",atualizadoEm:new Date().toISOString()}).catch(()=>{});
-      if(recNow.length||tiposNow.length)state.current.notas.push("Não volta neste pedido: "+[...recNow,...tiposNow].join(", "));
     }
     try{
       const novas=[...new Set([...res.principal.pecas,...res.alternativa.pecas])];
@@ -689,36 +567,17 @@ Responda só com JSON neste formato:
         const base=state.foraHoje&&state.foraHoje.data===quandoBase?(state.foraHoje.pecas||[]):[];
         const fh={kind:"fora_hoje",data:quandoBase,pecas:[...new Set([...base,...ind])]};
         state.foraHoje=fh;
-        try{await state.col.doc("fora_hoje").set(fh);state.current.notas.push("Fora "+nomeDia(quandoBase)+": "+ind.join(", "))}
-        catch{state.current.avisos.push("Não foi possível salvar que "+ind.join(", ")+(ind.length>1?" estão fora ":" está fora ")+nomeDia(quandoBase)+". Tente de novo.")}
+        try{await state.col.doc("fora_hoje").set(fh)}
+        catch{avisos.push("Não foi possível salvar que "+ind.join(", ")+(ind.length>1?" estão fora ":" está fora ")+nomeDia(quandoBase)+". Tente de novo.")}
       }
-      /* Correções só nas peças que a crítica cita ou que estavam no look criticado; textos curtos e estação entre as opções */
-      const alvoCorr=new Set([...codigosNoTexto(critica),...(lookAnterior?[...(lookAnterior.principal?.pecas||[]),...(lookAnterior.alternativa?.pecas||[])]:[])]);
-      /* Correções das fichas sugeridas pela IA: só são gravadas com o toque em Guardar (desde 18/12/2026; antes eram gravadas sozinhas) */
-      const corrs=[];
-      for(const c of (Array.isArray(r.correcoes)?r.correcoes:[])){
-        const p=byCode(c&&c.code);if(!p||ind.includes(p.code)||!alvoCorr.has(p.code))continue;const upd={};
-        if(c.cor&&String(c.cor).trim()!==String(p.cor||"").trim())upd.cor=String(c.cor).trim().slice(0,100);
-        const f=Number(c.formalidade);if(f>=1&&f<=5&&f!==Number(p.formalidade))upd.formalidade=f;
-        if(ESTACOES.includes(c.estacao)&&c.estacao!==p.estacao)upd.estacao=c.estacao;
-        if(c.obs)upd.obs=String(c.obs).trim().slice(0,100);
-        if(Object.keys(upd).length)corrs.push({code:p.code,upd});
-      }
-      if(corrs.length)state.current.correcoes=corrs;
-      const a=String(r.aprendizado||"").replace(/\s+/g," ").trim().slice(0,200);
-      /* A observação só vai para Meu estilo com o toque em Guardar (desde 18/12/2026; antes era gravada sozinha); repetida não entra */
-      if(a&&!aprendizadoRepetido(a))state.current.aprendizado=a;
     }
-    st.classList.add("hidden");renderLook();
+    st.classList.add("hidden");state.lookVer=ajuste?lookAlvo:"principal";mudarLook(feito);
     salvarDiag(diag);
   }catch(e){
     if(diag){diag.erro=String((e&&e.code)||"erro").slice(0,30);salvarDiag(diag)}
-    if(e&&e.code==="invalid_json")erroJson(st,e,"A resposta do assessor veio num formato que o app não conseguiu ler. Toque em Montar look de novo.");
-    else st.textContent=e&&e.code==="vazio"?"Não foi possível montar com as peças disponíveis. Confira o cadastro e tente de novo.":msgErroIA(e,usarIA?"Não foi possível montar o look com a IA agora.":"Não foi possível montar o look agora. Tente de novo.");
-    /* Falhou a IA: oferece a montagem por regras, no próprio aparelho */
-    if(usarIA&&!(e&&(e.code==="cancelled"||e.code==="vazio")))botaoRegras(st,()=>montar(critica,{...(opts||{}),regras:true}));
-    if(!usarIA&&e&&e.code!=="vazio"&&e.code!=="cancelled")console.error(e);
-  }finally{state.montando=false;$("#montarBtn").disabled=false;$("#pararBtn").classList.add("hidden")}
+    st.textContent=e&&e.code==="vazio"?"Não foi possível montar com as peças disponíveis. Confira o cadastro e tente de novo.":"Não foi possível montar o look agora. Tente de novo.";
+    if(!e||e.code!=="vazio")console.error(e);
+  }finally{state.montando=false;$("#montarBtn").disabled=false}
 }
 /* Cartão de peça com foto, código, nome e detalhe; toque abre a ficha */
 function pecaCard(code,linha,lista){
@@ -737,10 +596,11 @@ function pecaCard(code,linha,lista){
 function temTernoCompleto(codes){return codes.some(c=>{const p=byCode(c);return !!p&&p.cat==="P"&&!!p.terno&&codes.includes(p.terno)})}
 /* Look de trabalho sem terno completo: a gravata aparece como "levar junto" */
 function gravLevar(codes,trab){return trab&&!temTernoCompleto(codes)?new Set(codes.filter(c=>ehGravata(byCode(c)))):new Set()}
-function lkGrid(codes,levar){
+function lkGrid(codes,levar,toque){
   const ord=[...codes].sort((a,b)=>ORDER.indexOf(a[0])-ORDER.indexOf(b[0]));
   const main=ord.filter(c=>c[0]!=="A"),acc=ord.filter(c=>c[0]==="A"),lista=[...main,...acc];
-  const card=c=>{const p=byCode(c);return pecaCard(c,levar&&levar.has(c)&&p?(p.nome||"Gravata")+" · levar junto (reunião de última hora)":undefined,lista)};
+  const card=c=>{const p=byCode(c),b=pecaCard(c,levar&&levar.has(c)&&p?(p.nome||"Gravata")+" · levar junto (reunião de última hora)":undefined,lista);
+    if(p&&toque){b.title="Ver ou trocar";b.setAttribute("aria-label",c+", "+(p.nome||"")+". Ver ou trocar");b.onclick=()=>toque(c)}return b};
   const w=document.createElement("div");
   const g=document.createElement("div");g.className="lk-grid main";main.forEach(c=>g.append(card(c)));w.append(g);
   if(acc.length){const a=document.createElement("div");a.className="lk-grid acc";acc.forEach(c=>a.append(card(c)));w.append(a)}
@@ -769,10 +629,10 @@ function verFoto(lista,code){
   d.querySelector('[data-a="ficha"]').onclick=()=>{const p=byCode(cods[i]);d.close();if(p&&!$("#pecaDlg").open)openPeca(p)};
   mostra();if(!d.open)d.showModal();
 }
-function lookBlock(l,trab){
-  const s=document.createElement("div");s.className="look";
-  const w=comoUsar(l.porque);
-  s.append(w,lkGrid(l.pecas,gravLevar(l.pecas,trab)));return s;
+function lookBlock(l,trab,toque){
+  const s=elem("div",null,"look");s.append(comoUsar(l.porque));
+  if(l.ressalva)s.append(linhaRessalva(l.ressalva));
+  s.append(lkGrid(l.pecas,gravLevar(l.pecas,trab),toque));return s;
 }
 /* Gaveta de ajuste: sobe de baixo; o texto vale no Ajustar look e no Montar outro */
 function gavetaAjuste(){
@@ -787,29 +647,102 @@ function gavetaAjuste(){
   d.addEventListener("click",e=>{if(e.target===d)d.close()});
   return d;
 }
+const SVG_VOLTA=SVG_I+'<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>';
 const SVG_ESTRELA='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>';
-/* Barra de ações presa embaixo, acima das abas: usar, favoritar, ajustar e montar outro */
+/* ===== O look na tela =====
+   Fica gravado (documento look_atual), com ou sem IA: reabre como estava, dá para desfazer a última mudança e sai sozinho
+   quando o dia dele passa. "rev" evita que uma leitura atrasada do banco traga de volta a versão anterior. */
+const INFORMADO="Informado por você: ";
+const TRAJES=["expediente","terno","livre"];
+const trajeDo=c=>TRAJES.includes(c&&c.traje)?c.traje:ehTrabalho(c&&c.ocasiao||"")?"expediente":"livre";
+const lookLimpo=l=>({pecas:[...(l&&l.pecas||[])],porque:l&&l.porque||"",ressalva:l&&l.ressalva||""});
+/* O que a pessoa recusou neste pedido ("nada de jeans"): vale até ela pedir look para outra ocasião */
+const lerRecusas=a=>listaDe(a).filter(x=>x&&typeof x==="object"&&textoDe(x.texto,80)).slice(0,12).map(x=>({texto:textoDe(x.texto,80),codigos:uniq(listaDe(x.codigos).filter(c=>typeof c==="string"&&!!byCode(c)))}));
+function docDoLook(){const c=state.current;if(!c)return null;
+  return {kind:"look_atual",criadoEm:c.criadoEm||new Date().toISOString(),ocasiao:c.ocasiao||"",quando:c.quando||"",local:c.local||"",localOrigem:c.localOrigem||"",temp:c.temp||"",previsao:c.previsao||"",prevErro:c.prevErro||"",agenda:c.agenda||null,
+    principal:lookLimpo(c.principal),alternativa:lookLimpo(c.alternativa),avisos:[...(c.avisos||[])],falta:c.falta||"",correcoes:c.correcoes||[],traje:trajeDo(c),recusas:c.recusas||[],anteriores:c.anteriores||[]}}
+let filaLook=Promise.resolve();
+function gravarLook(d){const x=copiaDe(d);x.rev=state.lookRev=Math.max(Date.now(),(state.lookRev||0)+1);
+  filaLook=filaLook.then(()=>state.col.doc("look_atual").set(x)).catch(()=>notice("Não foi possível salvar o look neste aparelho. Ele continua na tela, mas pode sumir ao fechar o app."));return filaLook}
+/* Põe um look novo na tela e guarda o que estava, para o Desfazer */
+function mudarLook(d){const ant=docDoLook();d.criadoEm=new Date().toISOString();d.anterior=ant;lookDoBanco(d);return gravarLook(d)}
+/* Look gravado: entra na tela quando é novo ou mudou. Confere o formato: só peças que existem */
+function lookDoBanco(v){
+  if(!v||v.kind!=="look_atual"||Number(v.rev)<(state.lookRev||0))return;
+  if(Number(v.rev)>0)state.lookRev=Number(v.rev);
+  const t=textoDe;state.lookDoc=v;
+  const chave=t(v.criadoEm,40)+"|"+JSON.stringify([v.principal,v.alternativa,!!v.encerrado,v.recusas||[],v.ocasiao,v.previsao,
+    /* peças que ainda não chegaram (restauração do backup em andamento): quando chegarem, o look é lido de novo */
+    [v.principal,v.alternativa].flatMap(l=>listaDe(l&&l.pecas)).filter(c=>!byCode(c))]);if(state.lookConv===chave)return;
+  const dia=/^\d{4}-\d{2}-\d{2}$/.test(v.quando||"")?v.quando:"";
+  /* Look já usado, ou de um dia que passou: sai da tela e fica só em Salvos, se foi usado */
+  if(v.encerrado===true||(dia&&dia<today())){state.lookConv=chave;state.current=null;renderLook();return}
+  const um=l=>({pecas:uniq(listaDe(l&&l.pecas).filter(c=>typeof c==="string"&&!!byCode(c))),porque:t(l&&l.porque,600),ressalva:normRessalva(l&&l.ressalva)});
+  const principal=um(v.principal);if(!principal.pecas.length)return;
+  const ag=v.agenda&&typeof v.agenda==="object"?{evento:v.agenda.evento===true,dia:t(v.agenda.dia,10)}:null;
+  state.lookConv=chave;
+  state.current={criadoEm:t(v.criadoEm,40),ocasiao:t(v.ocasiao,300),quando:dia,local:t(v.local,60),localOrigem:t(v.localOrigem,120),temp:t(String(v.temp||""),10),previsao:t(v.previsao,1500),prevErro:t(v.prevErro,300),agenda:ag,
+    principal,alternativa:um(v.alternativa),falta:t(v.falta,400),avisos:listaDe(v.avisos).filter(x=>typeof x==="string").slice(0,8).map(x=>x.slice(0,400)),
+    traje:TRAJES.includes(v.traje)?v.traje:"",recusas:lerRecusas(v.recusas),anteriores:listaDe(v.anteriores).filter(a=>typeof a==="string").slice(-6),anterior:v.anterior&&v.anterior.kind==="look_atual"?v.anterior:null,
+    correcoes:listaDe(v.correcoes).filter(x=>x&&byCode(x.code)&&x.upd&&typeof x.upd==="object")};
+  state.lookVer=state.lookVer==="alternativa"&&state.current.alternativa.pecas.length?"alternativa":"principal";state.feitos=new Set();
+  /* App reaberto: o formulário volta com o pedido deste look, para Ajustar e Outro valerem para ele */
+  if(!$("#ocasiao").value&&state.current.ocasiao&&state.current.ocasiao!==PEDIDO_VAZIO){$("#ocasiao").value=state.current.ocasiao;$("#temp").value=state.current.temp;$("#evento").checked=!!(ag&&ag.evento);if(dia){$("#quando").value=dia;syncQuando()}mostrarOnde()}
+  renderLook();
+}
+function desfazerLook(){const c=state.current;if(!c||!c.anterior||ocupado)return;
+  const d=copiaDe(c.anterior);d.criadoEm=new Date().toISOString();d.anterior=null;state.lookVer="principal";lookDoBanco(d);gravarLook(d);dizer("look","Última mudança desfeita.")}
+/* Lacuna apontada no look: entra na lista única do Resumo, sem repetir item; "Já tenho" não volta */
+function guardarLacuna(x){
+  const lc=normLacuna(x);if(!lc)return "";const ch=chaveLac(lc.item),L=state.lacunas||{},ant=listaDe(L.lista),ign=listaDe(L.ignoradas);if(ign.includes(ch))return "";
+  const i=ant.findIndex(y=>chaveLac(y.item||y.texto)===ch);let lista=null;
+  if(i<0)lista=[...ant,{data:today(),texto:lc.item,...lc,n:1}].slice(-60);
+  else if(ant[i].data!==today())lista=ant.map((y,j)=>j===i?{...y,data:today(),n:(Number(y.n)||1)+1,cor:lc.cor||y.cor||"",tecido:lc.tecido||y.tecido||"",motivo:lc.motivo||y.motivo||""}:y);
+  if(lista){state.lacunas={kind:"lacunas",lista,ignoradas:ign};state.col.doc("lacunas").set(state.lacunas).catch(()=>{})}
+  return textoLacuna(lc);
+}
+const jaRegistrado=(pecas,dia)=>state.looks.some(x=>lookKey(x.pecas||[])===lookKey(pecas)&&usosDe(x).includes(dia));
+/* "Usei hoje" registra e tira o look da tela. O look salvo que estava só sendo visto dá lugar ao que estava antes */
+function encerrarLook(l,registrou){
+  const c=state.current,d=c&&!c.salvo?{...docDoLook(),anterior:c.anterior||null}:null,msgs=CONV.look.msgs;
+  if(d){const f={...d,encerrado:true,anterior:null};lookDoBanco(f);gravarLook(f);if(msgs.length){CONV.look.msgs=[];gravarConversa("look")}}
+  else{state.lookConv="";state.current=null;if(state.lookDoc)lookDoBanco(state.lookDoc);renderLook()}
+  window.scrollTo({top:0});
+  dizer("look",registrou?"Registrado. O look está em Salvos.":"Look tirado da tela. Ele está em Salvos.",[{t:"Desfazer",fn:async()=>{
+    if(ocupado)return;dizer("look","");if(registrou&&!(await tirarUso(l.pecas,today())))return dizer("look","Não foi possível desfazer. Tente de novo.");
+    if(d){lookDoBanco(d);gravarLook(d);if(msgs.length){CONV.look.msgs=msgs;gravarConversa("look")}}else{state.current=c;renderLook()}
+    dizer("look",registrou?"Desfeito: o uso de hoje saiu do histórico.":"O look voltou para a tela.")}}]);
+}
+/* Tira um dia do histórico; o look que fica sem data nenhuma sai, salvo os favoritos */
+async function tirarUso(pecas,dia){
+  try{const ref=state.col.doc(lookKey(pecas)),ex=await ref.get();if(!ex.exists)return true;const v={...ex.data()},usos=usosDe(v).filter(x=>x!==dia);
+    if(!usos.length&&!v.favorito)await ref.delete();else await ref.set({...v,usos,usadoEm:usos[usos.length-1]||null});return true}catch{return false}
+}
+/* Barra de ações: usar, favoritar e desfazer; no formulário (sem IA), também Ajustar e Outro */
 function barraLook(l){
-  const bar=document.createElement("div");bar.className="lk-bar";
-  const dq=(state.current&&state.current.quando)||today();const key=lookKey(l.pecas);const feitos=state.feitos||(state.feitos=new Set());
-  const used=document.createElement("button");used.type="button";used.className="btn";used.textContent=dq===today()?"Usei hoje":"Vou usar";used.title=dq===today()?"Registrar que usei hoje":"Registrar para "+nomeDia(dq);
-  const fav=document.createElement("button");fav.type="button";fav.className="btn ghost fav";fav.innerHTML=SVG_ESTRELA;fav.setAttribute("aria-label","Favoritar");fav.setAttribute("aria-pressed","false");
-  if(feitos.has(key+"|u")){used.textContent="Registrado";used.disabled=true}
+  const bar=elem("div",null,"lk-bar"),conv=conversaLigada(),c=state.current;
+  const dq=(c&&c.quando)||today(),hoje=dq===today(),ja=jaRegistrado(l.pecas,dq),key=lookKey(l.pecas),feitos=state.feitos||(state.feitos=new Set());
+  const bt=(t,cls,fn)=>{const b=elem("button",t,cls);b.type="button";b.onclick=fn;return b};
+  const used=bt(ja?(hoje?"Já usei":"Registrado"):hoje?"Usei hoje":"Vou usar","btn",()=>{if(ocupado)return;if(ja)return encerrarLook(l,false);
+    saveLook(l,{usadoEm:dq},used,"Registrado").then(ok=>{if(!ok)return;used.dataset.trava="nao";if(hoje&&state.current===c)encerrarLook(l,true)})});
+  used.title=ja?(hoje?"Tirar da tela":""):hoje?"Registrar que usei hoje":"Registrar para "+nomeDia(dq);
+  used.disabled=ja&&!hoje;used.dataset.trava=used.disabled?"nao":"sim";if(ocupado)used.disabled=true;
+  const fav=bt("","btn ghost fav",()=>{fav.disabled=true;saveLook(l,{favorito:true},{set disabled(v){},set textContent(v){}},"").then(ok=>{if(ok){feitos.add(key+"|f");fav.setAttribute("aria-pressed","true");fav.setAttribute("aria-label","Favoritado")}else fav.disabled=false})});
+  fav.innerHTML=SVG_ESTRELA;fav.setAttribute("aria-label","Favoritar");fav.setAttribute("aria-pressed","false");
   if(feitos.has(key+"|f")){fav.setAttribute("aria-pressed","true");fav.setAttribute("aria-label","Favoritado");fav.disabled=true}
-  used.onclick=()=>saveLook(l,{usadoEm:dq},used,"Registrado").then(ok=>{if(ok)feitos.add(key+"|u")});
-  fav.onclick=()=>{fav.disabled=true;saveLook(l,{favorito:true},{set disabled(v){},set textContent(v){}},"").then(ok=>{if(ok){feitos.add(key+"|f");fav.setAttribute("aria-pressed","true");fav.setAttribute("aria-label","Favoritado")}else fav.disabled=false})};
-  const aj=document.createElement("button");aj.type="button";aj.className="btn ghost";aj.textContent="Ajustar";
-  aj.onclick=()=>{const d=gavetaAjuste();d.showModal();d.querySelector("#critica").focus()};
-  const outro=document.createElement("button");outro.type="button";outro.className="btn ghost";outro.textContent="Outro";outro.setAttribute("aria-label","Montar outro look");
-  outro.onclick=()=>montar(undefined,{novo:true});
-  bar.append(used,fav,aj,outro);return bar;
+  bar.append(used,fav);
+  if(!conv){const outro=bt("Outro","btn ghost",()=>montar(undefined,{novo:true}));outro.setAttribute("aria-label","Montar outro look");
+    bar.append(bt("Ajustar","btn ghost",()=>{const d=gavetaAjuste();d.showModal();d.querySelector("#critica").focus()}),outro)}
+  if(c&&c.anterior){const d=bt(conv?"Desfazer":"","btn ghost desfaz",desfazerLook);d.title="Desfazer: voltar ao look anterior";if(!conv){d.innerHTML=SVG_VOLTA;d.setAttribute("aria-label","Desfazer")}d.dataset.trava="sim";d.disabled=ocupado;bar.append(d)}
+  return bar;
 }
 /* Linha compacta de contexto (temperatura, chuva, agenda); toque abre os detalhes da previsão e da agenda */
 function contextoCompacto(c){
   const box=contexto(c);if(!box)return null;
   const partes=[];const pv=String(c.previsao||"").split("\n")[0];
-  if(c.temp)partes.push(c.temp+"°");else{const mx=/máxima (-?\d+)/.exec(pv),mn=/mínima (-?\d+)/.exec(pv);if(mx)partes.push((mn?mn[1]+"° a ":"")+mx[1]+"°")}
-  const ch=/chuva[^0-9%]{0,30}(\d+)\s*%|(\d+)\s*%[^.;]{0,25}chuva/i.exec(pv);if(ch)partes.push("chuva "+(ch[1]||ch[2])+"%");
+  if(pv.startsWith(INFORMADO))partes.push(pv);else if(c.temp)partes.push(c.temp+"°");else{const mx=/máxima (-?\d+)/.exec(pv),mn=/mínima (-?\d+)/.exec(pv);if(mx)partes.push((mn?mn[1]+"° a ":"")+mx[1]+"°")}
+  const dn=/chuva de (\d+)% de dia e (\d+)% à noite/.exec(pv);if(dn)partes.push("chuva "+dn[1]+"% de dia, "+dn[2]+"% à noite");
+  const ch=dn||pv.startsWith(INFORMADO)?null:/chuva[^0-9%]{0,30}(\d+)\s*%|(\d+)\s*%[^.;]{0,25}chuva/i.exec(pv);if(ch)partes.push("chuva "+(ch[1]||ch[2])+"%");
   if(c.prevErro&&!c.previsao)partes.push("sem previsão");
   if(c.agenda)partes.push(c.agenda.evento?"dia de terno":"expediente comum");
   const d=document.createElement("details");d.className="ctx-c";
@@ -824,7 +757,7 @@ function linhaCtx(ico,el){const d=document.createElement("div");d.className="l";
 function contexto(c){
   const box=document.createElement("div");box.className="ctx";
   if(c.previsao){const [l1,...resto]=String(c.previsao).split("\n");const t=document.createElement("div");
-    const b=document.createElement("strong");b.textContent="Previsão: ";t.append(b,l1+" ("+FONTE_PREV+")");
+    const b=document.createElement("strong");const inf=l1.startsWith(INFORMADO);b.textContent=inf?"Clima: ":"Previsão: ";t.append(b,l1+(inf?"":" ("+FONTE_PREV+")"));
     if(resto.length){const dt=document.createElement("details");const sm=document.createElement("summary");sm.textContent="Agora e próximas horas";
       const p=document.createElement("div");p.style.whiteSpace="pre-line";p.textContent=resto.join("\n");dt.append(sm,p);t.append(dt)}
     box.append(linhaCtx("sol",t))}
@@ -838,7 +771,7 @@ function contexto(c){
 }
 /* Depois de montar, o pedido vira uma linha de resumo (abaixo de 1100 px); Editar pedido reabre o formulário */
 function resumoPedido(){
-  const c=state.current,fechar=!!c&&!state.askAberto;
+  const c=state.current,fechar=!!c&&!state.askAberto&&!conversaLigada();
   $("#askBox").classList.toggle("recolhido",fechar);$("#askRes").classList.toggle("hidden",!fechar);
   if(!fechar)return;
   const t=$("#askResT");t.textContent="";const b=document.createElement("b");b.textContent=c.ocasiao||"Look salvo";
@@ -851,7 +784,11 @@ $("#askEdit").onclick=()=>{state.askAberto=true;resumoPedido();$("#ocasiao").foc
 function renderLook(){
   syncQuando();
   if(state.current&&state.current.local){const el=$("#onde");el.textContent="";const sm=document.createElement("small");sm.textContent="look montado aqui · "+(state.current.localOrigem||"");el.append(state.current.local,sm)}
-  const out=$("#lookOut");out.innerHTML="";const c=state.current;resumoPedido();if(!c)return;
+  const out=$("#lookOut"),c=state.current,conv=conversaLigada();out.innerHTML="";resumoPedido();if(conv)desenharBarra();
+  if(!c){if(!conv)return;const e=elem("div",null,"empty");
+    e.append(elem("strong","Para onde você vai?"),"Escreva ou dite no campo abaixo a ocasião e o dia: “look para o trabalho amanhã”, “jantar em Gramado no sábado”. Depois peça os ajustes no mesmo campo, ou toque numa peça para trocá-la.");out.append(e);return}
+  if(conv){const h=elem("h2",c.ocasiao||"Look");h.style.cssText="font-size:22px;margin:12px 0 4px;letter-spacing:-.02em";out.append(h);
+    if(c.quando){const q=elem("p","Para "+nomeDia(c.quando),"status");q.style.margin="0 0 6px";out.append(q)}}
   const ctx=contextoCompacto(c);if(ctx)out.append(ctx);
   const temAlt=c.alternativa.pecas.length>0,vis=temAlt&&state.lookVer==="alternativa"?"alternativa":"principal";
   const head=document.createElement("div");head.className="lk-head";
@@ -859,14 +796,14 @@ function renderLook(){
     [["principal","Look principal"],["alternativa","Alternativa"]].forEach(([k,tx])=>{const b=document.createElement("button");b.type="button";b.textContent=tx;b.setAttribute("aria-pressed",vis===k);
       b.onclick=()=>{if(vis===k)return;state.lookVer=k;renderLook();const f=document.querySelector('#lookOut .seg [aria-pressed="true"]');if(f)f.focus()};seg.append(b)});
     head.append(seg)}
-  else{const h=document.createElement("h2");h.textContent="Look principal";head.append(h)}
+  else if(!conv)head.append(elem("h2","Look principal"));
   const l=vis==="alternativa"?c.alternativa:c.principal;
-  out.append(head,lookBlock(l,ehTrabalho(c.ocasiao||"")));
+  if(head.childNodes.length)out.append(head);
+  out.append(lookBlock(l,trajeDo(c)!=="livre",x=>abrirPecaDoLook(x,vis)));
   /* Avisos, lacuna e o que foi registrado ficam juntos, abaixo das fotos */
-  const linhas=[...(c.avisos||[]),...(c.falta?["Lacuna no guarda-roupa: "+c.falta]:[])];
+  const linhas=[...(c.avisos||[]),...(c.falta?["Lacuna no guarda-roupa: "+c.falta]:[]),...(c.recusas&&c.recusas.length?["Fora deste pedido: "+c.recusas.map(x=>x.texto).join("; ")+"."]:[])];
   if(linhas.length){const n=document.createElement("div");n.className="notice lk-notas";linhas.forEach(t=>{const d=document.createElement("div");d.textContent=t;n.append(d)});out.append(n)}
   if(c.correcoes&&c.correcoes.length)out.append(caixaCorrecoes(c));
-  if(c.aprendizado)out.append(caixaAprendizado(c));
   out.append(barraLook(l));
 }
 /* Correções das fichas tiradas da crítica: pergunta antes de gravar (a observação entra no fim da que a peça já tem) */
@@ -883,27 +820,8 @@ function caixaCorrecoes(c){
       if(upd.obs)upd.obs=[p.obs,upd.obs].filter(Boolean).join("; ").slice(0,500);
       try{await savePeca(p,upd)}catch{falhas.push(x.code)}}
     c.correcoesResp=falhas.length?"Não foi possível atualizar "+falhas.join(", ")+". Corrija na ficha da peça.":"Fichas atualizadas: "+c.correcoes.map(x=>x.code).join(", ")+".";
-    if(state.current===c)renderLook()};
-  nao.onclick=()=>{c.correcoes=[];if(state.current===c)renderLook()};
-  r.append(sim,nao);box.append(t,r);return box}
-/* Observação tirada da crítica: pergunta antes de guardar em Meu estilo (Vem das suas críticas aos looks) */
-const normAp=t=>semAcento(String(t||"")).toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
-function aprendizadoRepetido(a){const n=normAp(a);return String((state.perfil&&state.perfil.aprendizados)||"").split("\n").some(x=>normAp(x)===n)}
-function caixaAprendizado(c){
-  const box=document.createElement("div");box.className="lk-ap";
-  const t=document.createElement("p");t.className="lk-ap-t";
-  if(c.aprendizadoResp){t.textContent=c.aprendizadoResp==="ok"?"Guardado em Meu estilo: "+c.aprendizado:c.aprendizadoResp;box.append(t);return box}
-  t.textContent="Guardar esta observação em Meu estilo? “"+c.aprendizado+"”";
-  const r=document.createElement("div");r.className="lk-ap-a";
-  const sim=document.createElement("button");sim.type="button";sim.className="btn sm";sim.textContent="Guardar";
-  const nao=document.createElement("button");nao.type="button";nao.className="btn ghost sm";nao.textContent="Não";
-  sim.onclick=async()=>{sim.disabled=nao.disabled=true;
-    try{if(!aprendizadoRepetido(c.aprendizado)){const pf=copiaPerfil();pf.aprendizados=[String(pf.aprendizados||"").trim(),c.aprendizado].filter(Boolean).join("\n");
-        await state.col.doc("perfil").set(pf);state.perfil=pf;if(!state.perfilDirty)fillPerfil()}
-      c.aprendizadoResp="ok"}
-    catch{c.aprendizadoResp="Não foi possível guardar. Se quiser, escreva em Meu estilo."}
-    if(state.current===c)renderLook()};
-  nao.onclick=()=>{c.aprendizado="";if(state.current===c)renderLook()};
+    if(state.current===c)renderLook();gravarLook({...docDoLook(),correcoes:[],anterior:c.anterior||null})};
+  nao.onclick=()=>{c.correcoes=[];if(state.current===c)renderLook();gravarLook({...docDoLook(),anterior:c.anterior||null})};
   r.append(sim,nao);box.append(t,r);return box}
 /* Cada combinação guarda todas as datas de uso em "usos" (usadoEm = a mais recente, para compatibilidade) */
 /* Histórico de uso (desde 18/12/2026): só os últimos 90 dias, o máximo que as regras e o Resumo usam (descanso: até 10 dias;
@@ -927,7 +845,7 @@ async function saveLook(l,extra,btn,done){
   const key=lookKey(l.pecas);
   try{
     const ref=state.col.doc(key);const ex=await ref.get();const agora=new Date().toISOString();
-    const base=ex.exists?{...ex.data()}:{kind:"look",pecas:l.pecas,porque:l.porque,ocasiao:state.current?.ocasiao||"",favorito:false,usadoEm:null,usos:[],criadoEm:agora};
+    const base=ex.exists?{...ex.data()}:{kind:"look",pecas:l.pecas,porque:l.porque,ocasiao:extra.ocasiao||state.current?.ocasiao||"",favorito:false,usadoEm:null,usos:[],criadoEm:agora};
     const novo={...base,atualizadoEm:agora};if(!novo.criadoEm)novo.criadoEm=agora;
     if(extra.favorito)novo.favorito=true;
     if(extra.usadoEm){const usos=uniq([...usosDe(base),extra.usadoEm]).sort().slice(-60);novo.usos=usos;novo.usadoEm=usos[usos.length-1]}
@@ -948,7 +866,7 @@ function savedCard(l){
   m.textContent=(us.length?"Usado em "+us.slice(-3).reverse().map(br).join(", ")+(us.length>3?" e mais "+(us.length-3)+" vez"+(us.length-3===1?"":"es"):""):"Ainda não usado");
   const acts=document.createElement("div");acts.className="acts";
   const ver=document.createElement("button");ver.className="btn ghost sm";ver.textContent="Ver look";
-  ver.onclick=()=>{$("#ocasiao").value=l.ocasiao||"";mostrarOnde();state.current={principal:{pecas:l.pecas,porque:l.porque||""},alternativa:{pecas:[],porque:""},falta:"",ocasiao:l.ocasiao,notas:[],avisos:faltam.length?["Look salvo incompleto: "+faltam.join(", ")+(faltam.length>1?" foram excluídas":" foi excluída")+" do guarda-roupa. Para um look completo parecido, toque em Montar outro."]:[]};state.askAberto=false;state.lookVer="principal";state.feitos=new Set();renderLook();document.querySelector('nav button[data-tab="look"]').click();$("#lookOut").scrollIntoView({block:"start"})};
+  ver.onclick=()=>{$("#ocasiao").value=l.ocasiao||"";mostrarOnde();state.current={salvo:true,principal:{pecas:l.pecas,porque:l.porque||""},alternativa:{pecas:[],porque:""},falta:"",ocasiao:l.ocasiao,notas:[],avisos:faltam.length?["Look salvo incompleto: "+faltam.join(", ")+(faltam.length>1?" foram excluídas":" foi excluída")+" do guarda-roupa. Para um look completo parecido, peça outro."]:[]};state.askAberto=false;state.lookVer="principal";state.feitos=new Set();renderLook();document.querySelector('nav button[data-tab="look"]').click();if(conversaLigada())window.scrollTo({top:0});else $("#lookOut").scrollIntoView({block:"start"})};
   const rm=document.createElement("button");rm.className="lnk perigo";rm.textContent="Remover";
   rm.onclick=async()=>{
     if(rm.dataset.armed!=="1"){rm.dataset.armed="1";rm.textContent="Toque de novo para remover";setTimeout(()=>{rm.dataset.armed="";rm.textContent="Remover"},4000);return}

@@ -44,6 +44,13 @@ function tile(p){
   };
   return b;
 }
+/* Busca da aba Peças: códigos (um ou vários, separados por vírgula ou espaço; "S2" acha S2 e S20 a S29)
+   e palavras do nome ou da cor (todas precisam aparecer). Devolve o teste da peça, ou null sem busca */
+function buscaPecas(txt){
+  const termos=String(txt||"").trim().split(/[\s,;]+/).filter(Boolean);if(!termos.length)return null;
+  const cods=termos.filter(t=>/^[a-z]\d+$/i.test(t)).map(t=>t.toUpperCase()),pals=termos.filter(t=>!/^[a-z]\d+$/i.test(t)).map(semAcento);
+  return p=>{const c=String(p.code||"").toUpperCase(),txt=semAcento([p.nome,p.cor].join(" "));
+    return (cods.length&&cods.some(t=>c.startsWith(t)))||(pals.length&&pals.every(w=>txt.includes(w)))}}
 function renderPecas(){
   if(state.selDel){const selP=state.pieces.filter(p=>state.selDel.has(p._id)),sel=selP.map(p=>p.code);const dp=state.dupPar;
     $("#delInfo").textContent=dp&&sel.length?`Peças repetidas: ${selP.map(p=>p.code+(dp.has(p._id)?" (igual à "+dp.get(p._id)+")":"")).join(", ")}. A marcada em vermelho sai e a outra fica. Confira as fotos; toque numa peça para tirar ou incluir. Depois toque em Excluir selecionadas.`
@@ -52,11 +59,14 @@ function renderPecas(){
   renderChips();
   const g=$("#pecasGrid");g.innerHTML="";
   /* Conferência de repetidas: mostra só as peças de cada grupo, lado a lado, sem os filtros */
+  /* Com texto na busca, ela vale sobre todas as peças, sem os filtros */
+  const busca=state.dupOrdem?null:buscaPecas(state.busca);
   const list=state.dupOrdem?state.dupOrdem.map(id=>state.pieces.find(p=>p._id===id)).filter(Boolean)
-    :state.pieces.filter(p=>noFiltro(p,state.cat)&&(!state.sub||tipoF(p,state.cat)===state.sub)&&(!state.uso||usosPeca(p).includes(state.uso)));
-  $("#pcCont").textContent=list.length+" peça"+(list.length===1?"":"s")+(state.dupOrdem?" repetidas":"");
-  $("#pcLimpar").classList.toggle("hidden",!(state.cat!=="todas"||state.sub||state.uso));
-  if(!list.length&&state.pieces.length){g.innerHTML="";const e=document.createElement("div");e.className="empty";e.style.gridColumn="1/-1";e.textContent="Nenhuma peça neste filtro.";g.append(e);return}
+    :busca?state.pieces.filter(busca):state.pieces.filter(p=>noFiltro(p,state.cat)&&(!state.sub||tipoF(p,state.cat)===state.sub)&&(!state.uso||usosPeca(p).includes(state.uso)));
+  $("#pcCont").textContent=list.length+" peça"+(list.length===1?"":"s")+(state.dupOrdem?" repetidas":busca?" na busca":"");
+  $("#pcLimpar").classList.toggle("hidden",!(state.cat!=="todas"||state.sub||state.uso||busca));
+  $("#catChips").classList.toggle("busca-on",!!busca);
+  if(!list.length&&state.pieces.length){g.innerHTML="";const e=document.createElement("div");e.className="empty";e.style.gridColumn="1/-1";e.textContent=busca?"Nenhuma peça com “"+state.busca.trim()+"”.":"Nenhuma peça neste filtro.";g.append(e);return}
   if(!list.length){g.innerHTML='<div class="empty" style="grid-column:1/-1"><strong>Nenhuma peça ainda.</strong>Toque no botão + e escolha as fotos das suas camisas, calças e sapatos.</div>';return}
   list.forEach(p=>g.append(tile(p)));
 }
@@ -66,7 +76,7 @@ function codigosConhecidos(){
   const v=state.viagem||{};const out=state.pieces.map(p=>p.code);
   const L=a=>Array.isArray(a)?a:[];
   state.looks.forEach(l=>out.push(...L(l.pecas)));
-  ["pecas","feitas","excluidas","incluidas","pecasPlano","retirar"].forEach(k=>out.push(...L(v[k])));
+  ["pecas","feitas","excluidas","incluidas","pecasPlano","retirar","avulsas"].forEach(k=>out.push(...L(v[k])));
   L(v.plano).forEach(d=>out.push(...L(d&&d.pecas)));
   L(state.sugestoes&&state.sugestoes.lista).forEach(s=>out.push(...L(s&&s.pecas)));
   return out.filter(c=>typeof c==="string");
@@ -116,9 +126,11 @@ async function renomearCodigo(velho,novo){
     }catch{falhou=true}
   }
   const v=state.viagem;
-  if(v){const ch={};["pecas","feitas","excluidas","incluidas","pecasPlano","retirar"].forEach(k=>{if((v[k]||[]).includes(velho))ch[k]=tr(v[k])});
+  if(v){const ch={};["pecas","feitas","excluidas","incluidas","pecasPlano","retirar","avulsas"].forEach(k=>{if((v[k]||[]).includes(velho))ch[k]=tr(v[k])});
     if((v.plano||[]).some(d=>(d.pecas||[]).includes(velho)))ch.plano=v.plano.map(d=>({...d,pecas:tr(d.pecas)}));
-    if(Object.keys(ch).length)await saveViagem(ch)}
+    if(Object.keys(ch).length)await saveViagem({...ch,anterior:null})}
+  const lk=docDoLook();
+  if(lk&&!state.current.salvo&&[lk.principal,lk.alternativa].some(l=>l.pecas.includes(velho))){lk.principal.pecas=tr(lk.principal.pecas);lk.alternativa.pecas=tr(lk.alternativa.pecas);lookDoBanco(lk);gravarLook(lk)}
   const sg=state.sugestoes;
   if(sg&&(sg.lista||[]).some(s=>(s.pecas||[]).includes(velho))){const lista=sg.lista.map(s=>({...s,pecas:tr(s.pecas),...(Array.isArray(s.principal)?{principal:tr(s.principal)}:{})}));state.sugestoes={kind:"sugestoes",lista};try{await state.col.doc("sugestoes").set({kind:"sugestoes",lista})}catch{falhou=true}}
   const pd=state.pedido;
@@ -133,9 +145,9 @@ async function limparReferencias(codes){
   for(const x of state.pieces){if(!s.has(x.code)&&x.terno&&s.has(x.terno)){try{await savePeca(x,{terno:""})}catch{}}}
   const v=state.viagem;if(!v)return;
   const tira=a=>(a||[]).filter(c=>!s.has(c));const ch={};
-  ["pecas","feitas","incluidas","pecasPlano","retirar"].forEach(k=>{if((v[k]||[]).some(c=>s.has(c)))ch[k]=tira(v[k])});
-  if((v.plano||[]).some(d=>(d.pecas||[]).some(c=>s.has(c))))ch.plano=v.plano.map(d=>({...d,pecas:tira(d.pecas)})).filter(d=>d.pecas.length);
-  if(Object.keys(ch).length)await saveViagem(ch);
+  ["pecas","feitas","incluidas","pecasPlano","retirar","avulsas"].forEach(k=>{if((v[k]||[]).some(c=>s.has(c)))ch[k]=tira(v[k])});
+  if((v.plano||[]).some(d=>(d.pecas||[]).some(c=>s.has(c))))ch.plano=v.plano.map(d=>{const ps=tira(d.pecas);return {...d,pecas:ps,ressalva:ps.length===(d.pecas||[]).length?d.ressalva||"":""}}).filter(d=>d.pecas.length);
+  if(Object.keys(ch).length)await saveViagem({...ch,anterior:null});
 }
 function addMsg(t){const st=$("#addStatus");st.textContent=t;st.classList.remove("hidden")}
 $("#addBtn").addEventListener("click",e=>{
@@ -539,4 +551,5 @@ $("#pd-del").onclick=async()=>{
   catch(e){$("#pd-title").textContent=p.code+": não foi possível excluir."}
 };
 
-$("#pcLimpar").onclick=()=>{state.cat="todas";state.sub="";state.uso="";renderPecas()};
+$("#pcLimpar").onclick=()=>{state.cat="todas";state.sub="";state.uso="";state.busca="";$("#pcBusca").value="";renderPecas()};
+$("#pcBusca").oninput=e=>{state.busca=e.target.value;renderPecas()};

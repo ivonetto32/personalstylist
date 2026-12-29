@@ -206,7 +206,7 @@ const Regras=(()=>{
   const TIPOS_CAT=[["C",/camisa|camiseta|polo|regata|blusa/],["PB",/\bcalcas?\b|bermuda|short|saia/],["S",/sapato|calcado|tenis|mocassim|bota|chinelo|sandalia|sapatilha/],["K",/blazer|paleto|casaco|malha|jaqueta|sueter|cardigan|sobretudo/],["G",/gravata/],["T",/cinto/],["R",/relogio/],["O",/oculos/]];
   const PARADAS=new Set("a o as os um uma de da do das dos que e com para pra no na nos nas mais muito menos esse essa este esta isso hoje".split(" "));
   function lerCritica(critica,anterior){
-    const t=String(critica||""),s=semAcento(t),out={recusadas:[],indisponiveis:[],tipos:[],delta:0,aprendizado:"",trocar:new Set()};
+    const t=String(critica||""),s=semAcento(t),out={recusadas:[],indisponiveis:[],tipos:[],delta:0,trocar:new Set()};
     if(!t)return out;
     const ind=PALAVRA_IND.test(s);
     /* Peça citada pelo código: indisponível (lavanderia…), recusada só quando o texto pede para tirar ou trocar; descrever a peça
@@ -227,7 +227,6 @@ const Regras=(()=>{
     const re=/(?:\bsem|nada de|nao quero|evit[ae]r?|nunca)\s+([a-zà-ÿ-]{3,20})(?:\s+([a-zà-ÿ-]{3,20}))?/g;let m;
     while((m=re.exec(s))){let w=m[1];if(PARADAS.has(w)&&m[2])w=m[2];if(PARADAS.has(w)||/^(blazer|paleto|gravata)$/.test(w))continue;out.tipos.push(w)}
     out.tipos=[...new Set(out.tipos)].slice(0,5);
-    if(/nao gosto|prefiro|nunca|sempre|odeio|detesto|nao combina/.test(s)&&!out.recusadas.length)out.aprendizado=t.replace(/\s+/g," ").trim().slice(0,200);
     if(anterior&&out.trocar.size&&!ind){
       const doLook=[...((anterior.principal||{}).pecas||[]),...((anterior.alternativa||{}).pecas||[])];
       doLook.forEach(c=>{const p=H.byCode(c);if(!p)return;const k=p.cat==="C"?"C":["P","B","J"].includes(p.cat)?"PB":p.cat==="S"?"S":p.cat==="K"?"K":
@@ -249,8 +248,7 @@ const Regras=(()=>{
     const principal=umLook(ctx,alvo);
     const ctx2={...ctx,evitar:new Set([...ctx.evitar,...principal.pecas.filter(x=>/^[CPBJV]/.test(x))]),manter:new Set([...ctx.manter].filter(x=>!principal.pecas.includes(x)||/^[ASK]/.test(x)))};
     const alternativa=umLook(ctx2,alvo);
-    return {principal,alternativa,lacuna:lacuna(ctx,alvo,principal),correcoes:[],aprendizado:crit?crit.aprendizado:"",
-      indisponiveis:crit?crit.indisponiveis:[],recusadas:crit?crit.recusadas:[],tipos_recusados:crit?crit.tipos:[]};
+    return {principal,alternativa,lacuna:lacuna(ctx,alvo,principal), indisponiveis:crit?crit.indisponiveis:[],recusadas:crit?crit.recusadas:[],tipos_recusados:crit?crit.tipos:[]};
   }
 
   /* Mala: um look por dia, com mala enxuta (repete calças, blazers e sapatos; varia as camisas) */

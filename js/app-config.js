@@ -5,8 +5,10 @@
 function renderIaInfo(){
   const on=IA.ativa(),inf=IA.info(),prov=IA.provedor();
   const nomeIA=inf.nome;
-  const l=$("#iaModo");if(l){l.textContent=on?"Com IA ("+nomeIA+", chave configurada neste aparelho).":"Sem IA: os looks são montados por regras, no próprio aparelho. ";
-    if(!on){const b=document.createElement("button");b.type="button";b.className="lnk";b.textContent="Configurar IA";b.onclick=abrirConfig;l.append(b)}}
+  /* O formulário só aparece sem a IA, ou quando a pessoa escolheu montar por regras: aí, o caminho de volta para a conversa */
+  ["#iaModo","#iaModoVg"].forEach(q=>{const l=$(q),b=elem("button",on?"Voltar à conversa com a IA":"Configurar IA","lnk");b.type="button";b.onclick=on?voltarConversa:abrirConfig;
+    l.textContent=on?"Montagem por regras, sem IA. ":"Sem IA: a montagem é por regras, no próprio aparelho. ";l.append(b)});
+  aplicarConversa();
   const s=$("#cfg-key-estado");if(s)s.textContent=on?"Chave do "+nomeIA+" salva neste aparelho. A IA está ligada.":"Nenhuma chave do "+nomeIA+" salva. A IA está desligada: o app funciona por regras.";
   document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>{r.checked=r.value===prov});
   /* Aviso do que sai do aparelho: Claude e Gemini têm o seu; as outras IAs, um texto montado com os dados de cada uma */
@@ -14,7 +16,7 @@ function renderIaInfo(){
   const ag=$("#cfg-aviso-gemini"),aa=$("#cfg-aviso-anthropic"),ao=$("#cfg-aviso-outra");
   if(ag&&aa&&ao){ag.classList.toggle("hidden",prov!=="gemini");aa.classList.toggle("hidden",prov!=="anthropic");ao.classList.toggle("hidden",!outra);
     if(outra){ao.textContent="";const b=document.createElement("strong");b.textContent=nomeIA+": ";
-      ao.append(b,"com a chave ativa, a lista de peças, o seu perfil de Meu estilo, o pedido e as fotos das peças (no cadastro e na revisão de tendências) e as suas fotos em Analisar por foto são enviados para "+inf.destino+". O custo, se houver, é de quem é dono da chave. "+inf.dados+" Não escreva dados pessoais nas observações nem em Meu estilo. Pelo app, essa IA não pesquisa tendências na web. A chave fica guardada só neste aparelho e não vai no backup.")}}
+      ao.append(b,"com a chave ativa, a lista de peças, o seu perfil de Meu estilo, o pedido e as fotos das peças (nos looks, na mala, no cadastro e na revisão das peças) são enviados para "+inf.destino+". O custo, se houver, é de quem é dono da chave. "+inf.dados+" Não escreva dados pessoais nas observações nem em Meu estilo. Pelo app, essa IA não pesquisa tendências na web. A chave fica guardada só neste aparelho e não vai no backup.")}}
   const mb=$("#cfg-modelo-box");if(mb){mb.classList.toggle("hidden",!outra);const mi=$("#cfg-modelo");if(mi&&document.activeElement!==mi)mi.value=IA.modelo()}
   const ki=$("#cfg-key");if(ki)ki.placeholder=inf.ph;
   const kl=$("#cfg-key-l");if(kl)kl.textContent=inf.rotulo;
@@ -46,7 +48,7 @@ function cfgMsg(t){const s=$("#cfg-key-status");s.textContent=t;s.classList.togg
 function abrirConfig(){
   $("#cfg-key").value="";cfgMsg("");$("#cfg-modelo-lista").textContent="";$("#cfg-usos").value=state.usosTxt||"";$("#cfg-usos-ok").classList.add("hidden");
   $("#cfg-diag").classList.add("hidden");renderIaInfo();
-  const n=((state.diagnostico&&state.diagnostico.lista)||[]).length;$("#cfg-diag-n").textContent=n?n+" montagem(ns) registrada(s).":"Nenhuma montagem registrada.";
+  const n=((state.diagnostico&&state.diagnostico.lista)||[]).length;$("#cfg-diag-n").textContent=n?n+" pedido(s) registrado(s).":"Nenhum pedido registrado.";
   $("#cfgDlg").showModal();
 }
 $("#cfgBtn").onclick=abrirConfig;
@@ -59,7 +61,7 @@ $("#cfg-key-salvar").onclick=async()=>{
     catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar o modelo.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
     finally{b.disabled=false;renderIaInfo()}return}
   if(!IA.formatoOk(k)){cfgMsg(IA.provedor()==="gemini"?"A chave não parece uma chave do Gemini (começa com AQ. ou AIza). Confira se copiou a chave inteira e cole de novo.":IA.info().formato+" Confira e cole de novo.");return}
-  const b=$("#cfg-key-salvar");b.disabled=true;cfgMsg("Testando a chave…");
+  const b=$("#cfg-key-salvar");b.disabled=true;state.porRegras=false;cfgMsg("Testando a chave…");
   try{const t=await testeComRelogio("Testando a chave",()=>IA.testar(k,mod));cfgModelos(t);await IA.salvar(k,t&&t.modelo&&mod!==undefined?t.modelo:undefined);$("#cfg-key").value="";cfgMsg("Chave válida e salva neste aparelho."+cfgTestado(t))}
   catch(e){cfgMsg(((e&&e.msg)||"Não foi possível testar a chave.")+(e&&e.detalhe&&!(e.msg||"").includes(e.detalhe)?" ("+e.detalhe+")":"")+" Nada foi salvo.")}
   finally{b.disabled=false;renderIaInfo()}
@@ -75,7 +77,7 @@ $("#cfg-key-testar").onclick=async()=>{
 };
 /* Troca de IA: cada uma guarda a sua chave; a escolhida passa a valer na hora */
 document.querySelectorAll('input[name="cfg-prov"]').forEach(r=>r.onchange=async()=>{
-  if(!r.checked)return;await IA.usar(r.value);$("#cfg-key").value="";$("#cfg-modelo").value="";$("#cfg-modelo-lista").textContent="";cfgMsg("");renderIaInfo()});
+  if(!r.checked)return;await IA.usar(r.value);state.porRegras=false;$("#cfg-key").value="";$("#cfg-modelo").value="";$("#cfg-modelo-lista").textContent="";cfgMsg("");renderIaInfo()});
 $("#cfg-key-apagar").onclick=async()=>{
   try{await IA.apagar();cfgMsg("Chave apagada deste aparelho. Os looks voltam a ser montados por regras.")}
   catch{cfgMsg("Não foi possível apagar a chave. Tente de novo.")}renderIaInfo()};
@@ -91,12 +93,12 @@ $("#cfg-diag-ver").onclick=()=>{const pre=$("#cfg-diag");const lista=((state.dia
 $("#cfg-diag-copiar").onclick=async()=>{const lista=((state.diagnostico&&state.diagnostico.lista)||[]).slice().reverse();const n=$("#cfg-diag-n");
   if(!lista.length){n.textContent="Nada registrado para copiar.";return}
   const txt=lista.map(d=>JSON.stringify(d)).join("\n");
-  try{await navigator.clipboard.writeText(txt);n.textContent="Diagnóstico copiado ("+lista.length+" montagem(ns)). Cole na mensagem."}
+  try{await navigator.clipboard.writeText(txt);n.textContent="Diagnóstico copiado ("+lista.length+" pedido(s)). Cole na mensagem."}
   catch{const pre=$("#cfg-diag");pre.textContent=txt;pre.classList.remove("hidden");const sel=getSelection(),rg=document.createRange();rg.selectNodeContents(pre);sel.removeAllRanges();sel.addRange(rg);
     n.textContent="O aparelho não deixou copiar direto: o texto está selecionado abaixo; toque em Copiar no menu do aparelho."}};
 $("#cfg-diag-apagar").onclick=async()=>{try{await state.col.doc("diagnostico").delete();state.diagnostico=null;$("#cfg-diag-n").textContent="Diagnóstico apagado.";$("#cfg-diag").classList.add("hidden")}catch{$("#cfg-diag-n").textContent="Não foi possível apagar."}};
 botaoConfirma($("#cfg-apagar-tudo"),"Apagar todos os dados deste aparelho","Toque de novo: apaga peças, fotos, looks, estilo e a chave",async()=>{
   const b=$("#cfg-apagar-tudo");
-  try{await Dados.apagarTudo();await IA.carregar();state.usosTxt=USOS_PADRAO;state.usos=lerUsos(USOS_PADRAO);state.current=null;
-    $("#lookOut").innerHTML="";$("#cfgDlg").close();notice("Todos os dados deste aparelho foram apagados.");renderIaInfo()}
+  try{await Dados.apagarTudo();await IA.carregar();state.usosTxt=USOS_PADRAO;state.usos=lerUsos(USOS_PADRAO);state.current=null;state.lookConv="";state.lookDoc=null;$("#ocasiao").value="";
+    ["look","viagem"].forEach(a=>{Object.assign(CONV[a],{msgs:[],rasc:""});falar(a,"");desenharHistorico(a)});$("#cvPedido").value="";$("#cfgDlg").close();notice("Todos os dados deste aparelho foram apagados.");renderIaInfo()}
   catch{notice("Não foi possível apagar tudo. Tente de novo.")}finally{b.disabled=false}});

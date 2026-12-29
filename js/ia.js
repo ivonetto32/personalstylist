@@ -184,9 +184,9 @@ const IA=(()=>{
      por dia; os Flash-Lite, 500): no limite de um, a consulta vai para o seguinte, sem trocar o preferido */
   const GEM_RESERVA=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3-flash-preview"];
   let gemModelo="";
-  /* Pedidos só de texto (look, mala, ajustes, tendências): o Flash-Lite responde em poucos segundos e tem 500 consultas grátis
-     por dia; o 3.8 Flash, na faixa gratuita, levou de 36 a 112 s por look e tem só 20 por dia. Os pedidos com fotos (cadastro,
-     revisão das peças, Analisar por foto) continuam no modelo preferido, que enxerga melhor */
+  /* Looks, malas e ajustes (com as fotos em pranchas, opts.rapido) e pedidos só de texto: o Flash-Lite lê imagens, responde em poucos segundos e tem 500 consultas grátis
+     por dia; o 3.8 Flash, na faixa gratuita, levou de 36 a 112 s por look e tem só 20 por dia. O cadastro e a revisão das peças, que
+     olham cada foto, continuam no modelo preferido, que enxerga melhor */
   const GEM_TEXTO="gemini-3.5-flash-lite";
   async function modelosGemini(texto){if(!gemModelo){try{const m=await Dados.config.get("gemini_modelo");if(typeof m==="string"&&/^gemini-[\w.\-]+$/.test(m))gemModelo=m}catch{}}
     return [...new Set([texto?GEM_TEXTO:"",gemModelo,GEMINI.modelo,...GEM_RESERVA].filter(Boolean))]}
@@ -233,7 +233,7 @@ const IA=(()=>{
     /* Raciocínio: baixo nos pedidos simples e no cadastro; médio nos demais (sem ajuste, o modelo pensa no máximo e demora bem mais).
        Modelo que não aceitar o ajuste: gerarGemini tira e refaz */
     corpo.generationConfig.thinkingConfig={thinkingLevel:opts.modelTier==="quick"||opts.pensar==="low"?"low":"medium"};
-    const {j,modelo}=await gerarGemini(chave,corpo,{...opts,soTexto:!(opts.images||[]).length});
+    const {j,modelo}=await gerarGemini(chave,corpo,{...opts,soTexto:!(opts.images||[]).length||!!opts.rapido});
     if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw {code:"refusal",msg:MSG.recusa};
     const c=j&&Array.isArray(j.candidates)&&j.candidates[0];
     if(!c)throw {code:"invalid_json",text:"",message:"resposta vazia"};
