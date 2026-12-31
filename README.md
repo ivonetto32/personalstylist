@@ -37,7 +37,7 @@ O Personal Stylist veio do artifact Guarda-roupas, que roda dentro do Claude e c
 
 ## Segurança
 
-- Sem dependências externas: nem CDN, nem biblioteca. A fonte (Schibsted Grotesk, licença OFL) está em `fonts/`.
+- Sem dependências externas: nem CDN, nem biblioteca. A fonte (Figtree, licença OFL) está em `fonts/`.
 - CSP: scripts só do próprio site; conexões só com as IAs (`api.anthropic.com`, `generativelanguage.googleapis.com`, `api.openai.com`, `api.x.ai`, `api.mistral.ai`, `api.groq.com`, `openrouter.ai`), `api.open-meteo.com` e `geocoding-api.open-meteo.com`.
 - Respostas da IA e arquivos importados são tratados como dado: JSON validado, exibido como texto, e nada é gravado sem um toque do usuário.
 - Nada de chave, token, foto real ou backup real no repositório (veja `.gitignore`).

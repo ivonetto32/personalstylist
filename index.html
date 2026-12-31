@@ -6,13 +6,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self' https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.x.ai https://api.mistral.ai https://api.groq.com https://openrouter.ai https://api.open-meteo.com https://geocoding-api.open-meteo.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Assessor de guarda-roupa pessoal: monta looks e malas com as suas peças. Os dados ficam no aparelho.">
-<meta name="theme-color" content="#E9ECEF" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#11161F" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#2A4478" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1D2E52" media="(prefers-color-scheme: dark)">
 <title>Personal Stylist</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="preload" href="fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <script src="js/tema.js"></script>
 </head>
@@ -20,7 +20,7 @@
 <div class="wrap">
   <header>
     <div class="top">
-      <h1>Personal Stylist</h1>
+      <h1><span>Personal Stylist</span></h1>
       <button class="ibtn" id="bTema" type="button" aria-label="Tema: automático. Tocar para mudar" title="Tema: automático"></button>
       <button class="ibtn" id="cfgBtn" type="button" aria-haspopup="dialog" aria-label="Configurações" title="Configurações"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       <button class="ibtn" id="helpBtn" type="button" aria-haspopup="dialog" aria-label="Ajuda" title="Ajuda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
@@ -84,7 +84,7 @@
     <div id="delBar" class="notice hidden">
       <div id="delInfo">Toque nas peças que vão sair do guarda-roupa, ou digite os códigos abaixo.</div>
       <div class="row" style="margin-top:8px"><input id="delCodes" type="text" placeholder="Ex.: S13, S06, K12" style="flex:1;min-width:160px"><button class="btn ghost sm" id="delAddCodes">Selecionar</button></div>
-      <div class="row" style="margin-top:8px"><button class="btn sm" id="delGo" style="background:var(--danger);color:#fff">Excluir selecionadas</button><button class="btn ghost sm" id="delCancel">Cancelar</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="delGo" style="background:var(--danger);color:var(--no-danger)">Excluir selecionadas</button><button class="btn ghost sm" id="delCancel">Cancelar</button></div>
     </div>
     <div class="pc-bar">
       <div class="pc-busca"><label class="vh" for="pcBusca">Buscar peça</label><input id="pcBusca" type="search" placeholder="Buscar pelo código ou nome" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>
@@ -325,7 +325,7 @@
     <h2>Diagnóstico</h2>
     <p class="status" id="cfg-diag-n"></p>
     <div class="row"><button class="btn ghost" id="cfg-diag-ver" type="button">Ver</button><button class="btn ghost" id="cfg-diag-copiar" type="button">Copiar</button><button class="btn ghost" id="cfg-diag-apagar" type="button">Apagar diagnóstico</button></div>
-    <pre id="cfg-diag" class="hidden" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:240px;overflow:auto"></pre>
+    <pre id="cfg-diag" class="hidden" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;max-height:240px;overflow:auto"></pre>
   </div>
   <div class="card">
     <h2>Dados deste aparelho</h2>

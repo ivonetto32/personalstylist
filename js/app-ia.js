@@ -61,7 +61,7 @@ function erroJson(el,e,txtBase){
   el.textContent=e&&e.cortada?"A resposta do assessor ficou longa demais e foi cortada. Tente de novo; se repetir, encurte o pedido.":txtBase;
   if(!state.ultimaResposta)return;
   const d=document.createElement("details");d.style.marginTop="6px";const sm=document.createElement("summary");sm.textContent="Ver o que o assessor respondeu";sm.style.cssText="cursor:pointer;min-height:40px;display:flex;align-items:center";
-  const pre=document.createElement("pre");pre.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;max-height:240px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px";pre.textContent=state.ultimaResposta;
+  const pre=document.createElement("pre");pre.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;max-height:240px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px";pre.textContent=state.ultimaResposta;
   d.append(sm,pre);el.append(d);state.ultimaResposta="";
 }
 /* Gênero dos pedidos à IA: foram escritos para "ele"; no modo feminino, passam para "ela" */
