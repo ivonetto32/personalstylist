@@ -207,19 +207,19 @@ function gradeMala(cods,feitas,toque,rotulo,levar){const g=document.createElemen
   cods.forEach(c=>{const b=pecaCard(c,levar&&levar.has(c)&&byCode(c)?(byCode(c).nome||"Gravata")+" · levar junto (reunião de última hora)":undefined),on=feitas.includes(c);if(!byCode(c)){g.append(b);return}b.classList.toggle("ok",on);b.title=rotulo;b.setAttribute("aria-label",c+", "+(byCode(c).nome||"")+(on?", na mala":"")+". "+rotulo);b.onclick=()=>toque(c);g.append(b)});return g}
 function renderViagem(){
   const out=$("#vg-out");conv=conversaLigada(),vgTxt=($("#vg-ajuste")||{}).value||"";out.innerHTML="";const v=malaAtual();desenharBannerVg();if(conv)desenharBarra();else formularioVg(v);
-  if(!v){if(!conv)return;const e=elem("div",null,"empty");e.append(elem("strong","Para onde você vai?"),"Escreva ou dite no campo abaixo o destino, os dias e o que vai fazer: “Bombinhas de 28 de dezembro a 2 de janeiro, mar de manhã, em casa à tarde, talvez sair à noite”. A IA vê a previsão do período e escolhe peças que combinem entre si. Na viagem, você pede cada look na hora, na aba Look.");out.append(e);return}
+  $("#capaMala").classList.toggle("hidden",conv||!!v);
+  if(!v){if(!conv)return;out.append(capa("mala","Para onde você vai?"));const e=elem("div",null,"empty sob");e.append("Escreva ou dite no campo abaixo o destino, os dias e o que vai fazer: “Bombinhas de 28 de dezembro a 2 de janeiro, mar de manhã, em casa à tarde, talvez sair à noite”. A IA vê a previsão do período e escolhe peças que combinem entre si. Na viagem, você pede cada look na hora, na aba Look.");out.append(e);return}
   const ativa=!!viagemNoDia(today()),fim=fimDaViagem(v);
-  const h=elem("h2",(ativa?"Em viagem: ":"Mala para ")+v.destino);h.style.cssText="font-size:22px;margin:12px 0 2px;letter-spacing:-.02em";
-  const meta=elem("p",ativa?"Até "+diaBR(fim||today())+". Na aba Look, só entram as "+v.pecas.length+" peças desta mala.":v.feitas.length+" de "+v.pecas.length+" peças guardadas.","status");meta.style.margin="0 0 6px";
+  const meta=elem("p",ativa?"Até "+diaBR(fim||today())+". Na aba Look, só entram as "+v.pecas.length+" peças desta mala.":v.feitas.length+" de "+v.pecas.length+" peças guardadas.","status");
   const pr=elem("div",null,"prog");pr.setAttribute("role","progressbar");pr.setAttribute("aria-label","Peças na mala");pr.setAttribute("aria-valuemin","0");pr.setAttribute("aria-valuemax",v.pecas.length);pr.setAttribute("aria-valuenow",v.feitas.length);
   const pi=elem("i");pi.style.width=(v.pecas.length?Math.round(v.feitas.length*100/v.pecas.length):0)+"%";pr.append(pi);
-  const acts=elem("div",null,"row"),df=elem("button","Desfazer","btn ghost sm"),ap=elem("button",null,"btn ghost sm");df.type=ap.type="button";df.title="Voltar à mala anterior";
+  const acts=elem("div",null,"row vg-acts"),df=elem("button","Desfazer","btn ghost sm"),ap=elem("button",null,"btn ghost sm");df.type=ap.type="button";df.title="Voltar à mala anterior";
   df.dataset.trava=v.anterior?"sim":"nao";df.disabled=!v.anterior||ocupado;df.onclick=desfazerMala;ap.dataset.trava="sim";ap.disabled=ocupado;botaoConfirma(ap,ativa?"Encerrar viagem":"Apagar mala",ativa?"Toque de novo: encerra e apaga a mala":"Toque de novo para apagar",apagarMala);
   if(!ativa&&(!fim||today()<=fim)){const at=elem("button","Ativar viagem","btn sm");at.type="button";at.title="Os looks passam a usar só as peças da mala";at.dataset.trava="sim";at.disabled=ocupado;at.onclick=()=>saveViagem({ativa:true}).then(()=>{renderLook();dizer("viagem","Viagem ativada. Na aba Look, só entram as peças da mala.")});acts.append(at)}
   acts.append(df,ap);
   const oc=porOcasiao(v),modo=state.vgModo||"dias",seg=elem("div",null,"seg vg-seg");seg.setAttribute("role","group");seg.setAttribute("aria-label","Modo de ver a mala");
   [["dias",oc?"Por ocasião":"Por dia"],["lista","Para guardar"]].forEach(([k,tx])=>{const b=elem("button",tx);b.type="button";b.setAttribute("aria-pressed",modo===k);b.onclick=()=>{state.vgModo=k;renderViagem()};seg.append(b)});
-  out.append(h,meta,...(ativa?[]:[pr]),acts,seg);
+  out.append(capa("mala",(ativa?"Em viagem: ":"Mala para ")+v.destino,meta,...(ativa?[]:[pr])),acts,seg);
   if(v.recado){const d=elem("details",null,"dobra recado");d.open=!v.mudou&&!ativa;d.append(elem("summary","Recado da IA ao montar"),elem("p",v.recado));out.append(d)}
   if(v.retirar.length){const n=elem("div",null,"notice");n.append(elem("strong","Tire da mala: "),"estas peças já estavam guardadas e saíram da lista. Toque depois de tirar.");const g=gradeMala(v.retirar,[],marcarNaMala,"Já tirei da mala");g.style.marginTop="8px";n.append(g);out.append(n)}
   if(ativa){const n=elem("div",null,"notice");n.id="vgPedir";n.append(oc?"Peça o look na hora em que precisar: o app usa a previsão do momento e as peças desta mala.":"Estes looks foram pensados com a previsão do dia em que a mala foi feita. Para a previsão de agora, peça o look na hora.");

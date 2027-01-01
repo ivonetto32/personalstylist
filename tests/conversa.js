@@ -6,7 +6,7 @@ const {chromium}=require("playwright");
 const http=require("http"),fs=require("fs"),path=require("path"),os=require("os");
 const {backup}=require("./dados-ficticios");
 const RAIZ=path.resolve(__dirname,".."),PORTA=8767,URL_APP=`http://127.0.0.1:${PORTA}/index.html`,CHAVE="sk-ant-api03-"+"x".repeat(40);
-const TIPOS={".html":"text/html",".js":"text/javascript",".css":"text/css",".webmanifest":"application/manifest+json",".png":"image/png",".woff2":"font/woff2"};
+const TIPOS={".html":"text/html",".js":"text/javascript",".css":"text/css",".webmanifest":"application/manifest+json",".png":"image/png",".jpg":"image/jpeg",".woff2":"font/woff2"};
 const srv=http.createServer((q,r)=>{const f=path.join(RAIZ,decodeURIComponent(q.url.split("?")[0]));if(!f.startsWith(RAIZ+path.sep)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end()}
   r.writeHead(200,{"content-type":TIPOS[path.extname(f)]||"application/octet-stream"});r.end(fs.readFileSync(f))});
 let ok=0,falhas=0;const log=[];
@@ -56,6 +56,8 @@ async function rotas(ctx){await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/,async r
     await aba(p,"pecas");confere(await p.isHidden("#convBarra"),"a conversa só aparece em Look e Viagem");await aba(p,"look");
 
     log.push("Look");
+    confere(await p.evaluate(async()=>{for(const t of["look","mala"]){const r=await fetch("img/foto-"+t+".jpg");if(!r.ok||(await createImageBitmap(await r.blob())).width<600)return false}return /foto-look/.test(getComputedStyle(document.querySelector("#lookOut .capa")).backgroundImage)}),"fotos do alto abrem e aparecem na aba Look");
+    await p.click('.exemplos button:text-is("Passeio hoje à tarde")');confere(await p.inputValue("#cvPedido")==="Passeio hoje à tarde"&&!pedidos.length,"pedido pronto só preenche o campo, sem enviar");
     let r=await pede(p,"look para o trabalho hoje",[ler(TRAB),look(["K1","C2","P3","S2","A4","A1"])]);
     confere(r.ped.length===2&&junto(r.look)==="A1,A4,C2,K1,P3,S2","pedido novo: lê, vê as fotos e monta",r.fala+JSON.stringify(r.look));
     confere(fotosDe(r.ped[0])===0&&fotosDe(r.ped[1])===2&&/PEÇAS VISTAS: K1, K3, C2/.test(textoDe(r.ped[1])),"as fotos das candidatas vão em pranchas",fotosDe(r.ped[1])+" "+(/PEÇAS VISTAS:[^\n]*/.exec(textoDe(r.ped[1]))||[""])[0]);

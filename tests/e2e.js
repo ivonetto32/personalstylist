@@ -6,7 +6,7 @@ const {chromium}=require("playwright");
 const http=require("http"),fs=require("fs"),path=require("path"),os=require("os");
 const {backup,backupEmPartes,png,PECAS_F}=require("./dados-ficticios");
 const RAIZ=path.resolve(__dirname,"..");const PORTA=8766;const URL_APP=`http://127.0.0.1:${PORTA}/index.html`;
-const TIPOS={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json",".webmanifest":"application/manifest+json",".png":"image/png",".woff2":"font/woff2"};
+const TIPOS={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json",".webmanifest":"application/manifest+json",".png":"image/png",".jpg":"image/jpeg",".woff2":"font/woff2"};
 let swAlterado=null;/* para o teste de versão nova do service worker */
 const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split("?")[0]);if(p==="/")p="/index.html";
   const f=path.join(RAIZ,p);if(!f.startsWith(RAIZ)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end()}

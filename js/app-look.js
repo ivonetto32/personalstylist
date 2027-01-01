@@ -781,14 +781,19 @@ function resumoPedido(){
   t.append(b,partes.join(" · "));
 }
 $("#askEdit").onclick=()=>{state.askAberto=true;resumoPedido();$("#ocasiao").focus()};
+/* Foto do alto com o título e, embaixo, as linhas de apoio */
+function capa(foto,titulo,...apoio){const d=elem("div",null,"capa foto-"+foto);d.append(elem("h2",titulo),...apoio);return d}
+/* Pedidos prontos da tela vazia, com a conversa ligada: o toque só preenche o campo */
+const EXEMPLOS=["Look para o trabalho hoje","Look para o trabalho amanhã","Passeio hoje à tarde"];
 function renderLook(){
   syncQuando();
   if(state.current&&state.current.local){const el=$("#onde");el.textContent="";const sm=document.createElement("small");sm.textContent="look montado aqui · "+(state.current.localOrigem||"");el.append(state.current.local,sm)}
   const out=$("#lookOut"),c=state.current,conv=conversaLigada();out.innerHTML="";resumoPedido();if(conv)desenharBarra();
-  if(!c){if(!conv)return;const e=elem("div",null,"empty");
-    e.append(elem("strong","Para onde você vai?"),"Escreva ou dite no campo abaixo a ocasião e o dia: “look para o trabalho amanhã”, “jantar em Gramado no sábado”. Depois peça os ajustes no mesmo campo, ou toque numa peça para trocá-la.");out.append(e);return}
-  if(conv){const h=elem("h2",c.ocasiao||"Look");h.style.cssText="font-size:22px;margin:12px 0 4px;letter-spacing:-.02em";out.append(h);
-    if(c.quando){const q=elem("p","Para "+nomeDia(c.quando),"status");q.style.margin="0 0 6px";out.append(q)}}
+  $("#capaLook").classList.toggle("hidden",conv||!!c);
+  if(!c){if(!conv)return;out.append(capa("look","Para onde você vai?"));const e=elem("div",null,"empty sob"),ex=elem("div",null,"exemplos");
+    EXEMPLOS.forEach(x=>{const b=elem("button",x,"btn ghost sm");b.type="button";b.onclick=()=>{const q=$("#cvPedido");q.value=x;q.dispatchEvent(new Event("input",{bubbles:true}));q.focus()};ex.append(b)});
+    e.append(ex,"Escreva ou dite no campo abaixo a ocasião e o dia: “look para o trabalho amanhã”, “jantar em Gramado no sábado”. Depois peça os ajustes no mesmo campo, ou toque numa peça para trocá-la.");out.append(e);return}
+  out.append(capa("look",c.ocasiao||"Look",...(c.quando?[elem("p","Para "+nomeDia(c.quando),"status")]:[])));
   const ctx=contextoCompacto(c);if(ctx)out.append(ctx);
   const temAlt=c.alternativa.pecas.length>0,vis=temAlt&&state.lookVer==="alternativa"?"alternativa":"principal";
   const head=document.createElement("div");head.className="lk-head";
