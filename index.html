@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self' https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.x.ai https://api.mistral.ai https://api.groq.com https://openrouter.ai https://api.open-meteo.com https://geocoding-api.open-meteo.com; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Assessor de guarda-roupa pessoal: monta looks e malas com as suas peças. Os dados ficam no aparelho.">
-<meta name="theme-color" content="#2A4478" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1D2E52" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#04112B" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#04112B" media="(prefers-color-scheme: dark)">
 <title>Personal Stylist</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -20,7 +20,7 @@
 <div class="wrap">
   <header>
     <div class="top">
-      <h1><span>Personal Stylist</span></h1>
+      <h1>Personal Stylist</h1>
       <button class="ibtn" id="bTema" type="button" aria-label="Tema: automático. Tocar para mudar" title="Tema: automático"></button>
       <button class="ibtn" id="cfgBtn" type="button" aria-haspopup="dialog" aria-label="Configurações" title="Configurações"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       <button class="ibtn" id="helpBtn" type="button" aria-haspopup="dialog" aria-label="Ajuda" title="Ajuda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
@@ -38,6 +38,7 @@
 
   <!-- Montar look -->
   <section id="tab-look">
+   <div class="capa foto-look" id="capaLook"><h2>O que vestir?</h2><p class="status">Diga para onde e quando</p></div>
    <div class="colA">
     <div id="viagemBanner" class="notice hidden"></div>
     <div id="askRes" class="askres hidden"><div class="t" id="askResT"></div><button class="btn ghost sm" id="askEdit" type="button">Editar pedido</button></div>
@@ -116,6 +117,7 @@
 
   <!-- Viagem -->
   <section id="tab-viagem" class="hidden">
+   <div class="capa foto-mala" id="capaMala"><h2>Próxima mala</h2><p class="status">Diga o destino, as datas e a programação</p></div>
    <div class="colA">
     <button class="btn ghost hidden" id="vgNova" type="button" style="margin-top:8px">Montar outra mala</button>
     <div class="ask" id="vgFormBox">

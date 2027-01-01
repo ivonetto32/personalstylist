@@ -5,6 +5,9 @@ guarda-roupas-*.json
 *.jpg
 *.jpeg
 *.heic
+# Exceção: só as duas fotos do alto das abas, de banco de imagens livre (Pexels), sem dado pessoal
+!img/foto-look.jpg
+!img/foto-mala.jpg
 tests/saida/
 tests/tmp/
 node_modules/
