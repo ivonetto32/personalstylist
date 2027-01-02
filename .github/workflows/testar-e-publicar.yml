@@ -1,0 +1,77 @@
+# Testa o app e, só se tudo passar, publica no GitHub Pages.
+# Em pull request: só testa. Na main: testa e publica.
+# Exige Settings > Pages > Build and deployment > Source = "GitHub Actions". Com "Deploy from a branch", o GitHub
+# publica a main por conta própria, sem esperar os testes.
+name: Testar e publicar
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Ações fixadas pelo identificador exato do código (para atualizar: novo SHA da tag, conferido no repositório da ação).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # Só os arquivos do app vão para o site. Arquivo ou pasta nova na raiz precisa entrar nesta lista.
+      - name: Montar o site
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js css fonts icons img js _site/
+
+      # O pacote guardado é o que será publicado; os testes abaixo rodam sobre uma cópia dele.
+      - name: Guardar o site para publicar
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+      - name: Instalar o navegador dos testes
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Preparar a cópia de teste
+        run: |
+          cp -r _site _teste
+          cp -r tests _teste/
+
+      - name: Testes do app (regras, IAs, backup, sem internet)
+        run: node _teste/tests/e2e.js
+
+      - name: Testes da conversa e da mala
+        run: node _teste/tests/conversa.js
+
+  publicar:
+    needs: testar # se um teste falhar, este trabalho não roda
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publicacao.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Publicar no GitHub Pages
+        id: publicacao
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
