@@ -33,7 +33,9 @@ O Personal Stylist veio do artifact Guarda-roupas, que roda dentro do Claude e c
 
 1. Mude `VERSAO` em `sw.js` e `VERSAO_APP` em `js/registro-sw.js` (mesmo valor, por exemplo `2026.12.20-1`).
 2. Rode os testes, que podem ir juntos: `node tests/e2e.js` (regras, IAs, backup, offline) e `node tests/conversa.js` (conversa, mala, troca com um toque) (precisam do Playwright com Chromium; os dados são fictícios e a rede é simulada).
-3. Faça commit na `main`: o GitHub Pages publica sozinho. Quem estiver com o app aberto recebe o aviso "Há uma versão nova".
+3. Abra um pull request: o GitHub roda os mesmos testes. Ao juntar na `main`, eles rodam de novo e o site só é publicado se passarem (`.github/workflows/testar-e-publicar.yml`). Se falharem, continua no ar a versão anterior. Quem estiver com o app aberto recebe o aviso "Há uma versão nova".
+
+A trava depende de **Settings > Pages > Source** estar em **GitHub Actions**. Só os arquivos do app vão para o site: arquivo ou pasta nova na raiz precisa entrar na lista do passo "Montar o site".
 
 ## Segurança
 

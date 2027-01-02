@@ -12,3 +12,5 @@ tests/saida/
 tests/tmp/
 node_modules/
 .DS_Store
+_site/
+_teste/
