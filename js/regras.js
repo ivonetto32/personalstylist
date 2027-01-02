@@ -115,7 +115,7 @@ const Regras=(()=>{
       else f1.push((/\bpolo\b/i.test(cima.nome||"")?"Polo":/regata/i.test(cima.nome||"")?"Regata":"Camiseta")+" para fora");
       if(!casual&&!grav&&!terno)f1.push("um botão aberto no colarinho")}
     if(terno)f1.push("paletó fechado em pé e aberto sentado");else if(blazer)f1.push("blazer aberto");
-    if(grav&&!terno&&ctx.trab)f1.push("gravata junto, para uma reunião de última hora");
+    if(grav&&!terno&&ctx.trab)f1X.push("gravata junto, para uma reunião de última hora");
     if(cinto)f1.push("cinto da cor do sapato");
     return fraseComoUsar(f1,ctx);
   }
