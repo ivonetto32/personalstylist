@@ -5,10 +5,8 @@
 name: Testar e publicar
 
 on:
-  pull_request:
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: ['prova-trava-*']
 
 permissions:
   contents: read
@@ -58,20 +56,7 @@ jobs:
         run: node _teste/tests/conversa.js
 
   publicar:
-    needs: testar # se um teste falhar, este trabalho não roda
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: testar
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.publicacao.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     steps:
-      - name: Publicar no GitHub Pages
-        id: publicacao
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - run: echo "AQUI O SITE SERIA PUBLICADO (simulação)"
